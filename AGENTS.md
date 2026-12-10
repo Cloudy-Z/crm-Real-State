@@ -114,6 +114,8 @@ This fork is the **portal UI** of a real-estate CRM. The business rules, data mo
 
 Snapshot: 29 Oct 2026 Owner Lead / Unit listing workflow release. The backend and this fork must be deployed together (custom app first).
 
+**10 December proposal, not implemented:** read the [portal form handoff](docs/real-estate-december-intake.md) and [canonical backend design](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/README.md) before changing Buyer requirements or Owner/Unit forms. Buyer multi-select means several acceptable criteria as well as a picker for several candidate Units; a physical Unit has only one type and location. Keep the current Owner locked in intake. Do not equate a saved Unit, an internally Listed Unit and a website publication, or turn a suggestion into an offer. Update both agent guides, the technical guide and relevant diagrams/tests in the same release as runtime changes.
+
 ### Rules that bind this UI
 
 1. **The server is the authority.** Every rule shown here is also enforced in the custom app. Never add a UI-only rule, and never bypass server validation.

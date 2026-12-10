@@ -21,6 +21,10 @@
 
 </div>
 
+## Real-estate fork documentation
+
+This fork supplies the `/crm` portal for the v16 real-estate custom app. Read the [portal agent guide](AGENTS.md) and the [released system guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/TECHNICAL_GUIDE.md). The [December Buyer and Unit form handoff](docs/real-estate-december-intake.md) describes a proposed change, not a released feature.
+
 ## Frappe CRM
 
 Frappe CRM is a simple, affordable, open-source CRM tool designed for modern sales teams with unlimited users. Frappe CRM is crafted for providing a great user experience, packed with features for core CRM activities helping you build strong customer relationships while keeping things clean and organised.
