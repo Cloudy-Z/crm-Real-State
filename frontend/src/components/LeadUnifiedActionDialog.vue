@@ -87,9 +87,7 @@
             <SectionTitle
               :number="isNewAction ? 2 : 1"
               :title="counterpartyMeetingTitle"
-              :description="
-                __(counterpartyMeetingDescription)
-              "
+              :description="__(counterpartyMeetingDescription)"
             />
             <SelectField
               v-model="draft.counterpartyInterestRow"
@@ -353,22 +351,39 @@
                 <label class="field-label">
                   {{ __('Signed Contract Attachment') }}
                   <FileUploader
-                    :upload-args="{ private: true, doctype: 'CRM Lead', docname: leadId }"
+                    :upload-args="{
+                      private: true,
+                      doctype: 'CRM Lead',
+                      docname: leadId,
+                    }"
                     @success="(file) => (draft.signedContract = file.file_url)"
                   >
                     <template #default="{ openFileSelector, uploading, error }">
                       <Button
                         type="button"
-                        :label="draft.signedContract ? __('Replace private attachment') : __('Upload private contract (optional)')"
+                        :label="
+                          draft.signedContract
+                            ? __('Replace private attachment')
+                            : __('Upload private contract (optional)')
+                        "
                         :loading="uploading"
                         @click="openFileSelector"
                       />
-                      <p v-if="error" class="text-xs text-ink-red-3">{{ error }}</p>
+                      <p v-if="error" class="text-xs text-ink-red-3">
+                        {{ error }}
+                      </p>
                     </template>
                   </FileUploader>
-                  <p v-if="draft.signedContract" class="break-all text-xs text-ink-gray-6">{{ draft.signedContract }}</p>
+                  <p
+                    v-if="draft.signedContract"
+                    class="break-all text-xs text-ink-gray-6"
+                  >
+                    {{ draft.signedContract }}
+                  </p>
                   <span class="mt-1 block text-xs text-ink-gray-5">
-                    {{ __('Recommended, but not required to record a signature.') }}
+                    {{
+                      __('Recommended, but not required to record a signature.')
+                    }}
                   </span>
                 </label>
               </template>
@@ -385,175 +400,99 @@
                 )
               "
             />
-            <div class="grid gap-3 md:grid-cols-2">
+            <BuyerRequirementCriteria
+              :model-value="draft"
+              :locked="isMatchRequested"
+              :legacy-category="
+                scopedInterest?.interest_category === 'Brokerage Request'
+                  ? 'Brokerage Request'
+                  : ''
+              "
+              :finishing-types="filterOptions.finishingTypes"
+              @update:model-value="applyCriteria"
+            />
+            <div
+              v-if="draft.interestCategory === 'International'"
+              class="mt-4 grid gap-3 md:grid-cols-2"
+            >
               <SelectField
-                v-model="draft.interestCategory"
-                :label="__('Interest Category')"
-                :disabled="isMatchRequested"
-                :options="[
-                  'Resale',
-                  'Primary',
-                  'Brokerage Request',
-                  'International',
-                ]"
+                v-model="draft.internationalType"
+                :label="__('International Category')"
+                :options="['Stocks', 'Charity Work', 'Real Estate']"
                 required
               />
-              <SelectField
-                v-if="canRentInterest"
-                v-model="draft.dealType"
-                :label="__('Deal Type')"
-                :options="dealTypes"
-                required
+              <LinkControl
+                v-model="draft.internationalCountry"
+                doctype="Country"
+                :label="__('Country (required)')"
               />
-              <template v-if="hasPropertyCriteria">
-                <LinkControl
-                  v-model="draft.preferredDestination"
-                  doctype="Real Estate Destination"
-                  :label="__('Preferred Destination (required)')"
-                  :placeholder="__('Select a destination')"
+              <label class="field-label md:col-span-2"
+                >{{ __('International Request Details')
+                }}<textarea
+                  v-model="draft.internationalDetails"
+                  rows="3"
+                  class="field-input h-auto py-2"
                 />
-                <p
-                  v-if="draft.legacyPreferredArea && !draft.preferredDestination"
-                  class="self-end rounded bg-surface-amber-1 px-3 py-2 text-xs text-ink-amber-3"
-                >
-                  {{ __('Legacy location') }}: {{ draft.legacyPreferredArea }}.
-                  {{ __('Select its canonical Destination before submitting.') }}
-                </p>
-                <LinkControl
-                  v-model="draft.preferredUnitCategory"
-                  doctype="Real Estate Unit Category"
-                  :label="__('Preferred Unit Category')"
-                  :placeholder="__('Select a unit category')"
-                />
-                <LinkControl
-                  v-model="draft.preferredUnitType"
-                  doctype="Real Estate Unit Type"
-                  :label="__('Preferred Unit Type')"
-                  :placeholder="
-                    draft.preferredUnitCategory
-                      ? __('Unit types in {0}', [draft.preferredUnitCategory])
-                      : __('Select a unit type')
-                  "
-                  :filters="unitTypeLinkFilters"
+              </label>
+            </div>
+            <div
+              v-if="hasPropertyCriteria"
+              class="mt-4 grid gap-3 md:grid-cols-2"
+            >
+              <CurrencyBudgetInput
+                v-if="isRentRequest"
+                v-model="draft.rentBudget"
+                :label="__('Maximum Monthly Rent')"
+                :currency="activeBudgetCurrency"
+              />
+              <template v-else>
+                <CurrencyBudgetInput
+                  v-model="draft.buyerBudget"
+                  :label="__('Maximum Total Budget')"
+                  :currency="activeBudgetCurrency"
                 />
                 <CurrencyBudgetInput
-                  v-if="isRentRequest"
-                  v-model="draft.rentBudget"
-                  :label="__('Maximum Monthly Rent')"
+                  v-model="draft.downPaymentBudget"
+                  :label="__('Maximum Down Payment Budget')"
                   :currency="activeBudgetCurrency"
-                  :required="isInventoryInterest"
-                  :hint="__('Rent per month. Daily rents are compared as 30 days.')"
                 />
-                <template v-else>
-                  <CurrencyBudgetInput
-                    v-model="draft.buyerBudget"
-                    :label="__('Maximum Total Budget')"
-                    :currency="activeBudgetCurrency"
-                    :required="isInventoryInterest"
-                    :hint="__('Maximum complete purchase budget, not a monthly payment.')"
-                  />
-                  <CurrencyBudgetInput
-                    v-model="draft.downPaymentBudget"
-                    :label="__('Maximum Down Payment Budget')"
-                    :currency="activeBudgetCurrency"
-                    :hint="__('Optional maximum upfront-payment affordability.')"
-                  />
-                  <CurrencyBudgetInput
-                    v-model="draft.monthlyInstallmentBudget"
-                    :label="__('Maximum Monthly Installment Budget')"
-                    :currency="activeBudgetCurrency"
-                    :hint="__('Optional — per month.')"
-                  />
-                </template>
-                <div class="field-label">
-                  {{ __('Budget Currency') }}
-                  <LinkControl
-                    v-model="draft.budgetCurrency"
-                    doctype="Currency"
-                    :placeholder="filterOptions.currency || __('Configure FCRM currency')"
-                  />
-                </div>
-                <p
-                  v-if="!activeBudgetCurrency"
-                  class="md:col-span-2 rounded bg-surface-amber-1 px-3 py-2 text-xs text-ink-amber-3"
-                >
-                  {{ __('Currency is not configured. Set FCRM Settings currency before matching or saving budgets.') }}
-                </p>
-                <SelectField
-                  v-if="isInventoryInterest && !isRentRequest"
-                  v-model="draft.inventorySearchScope"
-                  :label="__('Inventory Search Scope')"
-                  :options="inventorySearchScopes"
-                  required
+                <CurrencyBudgetInput
+                  v-model="draft.monthlyInstallmentBudget"
+                  :label="__('Maximum Monthly Installment Budget')"
+                  :currency="activeBudgetCurrency"
                 />
-                <p
-                  v-else-if="isInventoryInterest"
-                  class="self-end rounded bg-surface-gray-1 px-3 py-2 text-xs text-ink-gray-6"
-                >
-                  {{ __('Rent requests search Owner-listed Resale Units listed for rent.') }}
-                </p>
-                <LinkControl
-                  v-model="draft.preferredProject"
-                  doctype="Real Estate Project"
-                  :label="__('Preferred Compound')"
-                  :placeholder="__('Select a compound')"
-                  :filters="compoundLinkFilters"
-                />
-                <LinkControl
-                  v-model="draft.preferredDeveloper"
-                  doctype="Property Developer"
-                  :label="__('Preferred Developer')"
-                  :placeholder="__('Select a developer')"
-                />
-                <SelectField
-                  v-model="draft.preferredFinishing"
-                  :label="__('Preferred Finishing')"
-                  :options="filterOptions.finishingTypes"
-                />
-                <label class="field-label">
-                  {{ __('Preferred Delivery Date') }}
-                  <input
-                    v-model="draft.preferredDeliveryDate"
-                    type="date"
-                    class="field-input"
-                  />
-                </label>
               </template>
-
-              <template v-if="draft.interestCategory === 'Brokerage Request'">
-                <label class="field-label md:col-span-2">
-                  {{ __('Brokerage Requirements') }} *
-                  <textarea
-                    v-model="draft.requestNotes"
-                    rows="3"
-                    class="field-input h-auto py-2"
-                    required
-                  />
-                </label>
-              </template>
-
-              <template v-if="draft.interestCategory === 'International'">
-                <SelectField
-                  v-model="draft.internationalType"
-                  :label="__('International Category')"
-                  :options="['Stocks', 'Charity Work', 'Real Estate']"
-                  required
+              <LinkControl
+                v-model="draft.budgetCurrency"
+                doctype="Currency"
+                :label="__('Budget Currency')"
+                :placeholder="filterOptions.currency || __('Set currency')"
+              />
+              <SelectField
+                v-if="
+                  isInventoryInterest &&
+                  !isRentRequest &&
+                  draft.interestCategory !== 'International'
+                "
+                v-model="draft.inventorySearchScope"
+                :label="__('Smart Match Scope (domestic only)')"
+                :options="inventorySearchScopes"
+              />
+              <p
+                v-if="draft.legacyPreferredArea && !draft.placeChoices.length"
+                class="text-xs text-ink-amber-3"
+              >
+                {{ __('Legacy location — choose its canonical Destination') }}:
+                {{ draft.legacyPreferredArea }}
+              </p>
+              <label class="field-label md:col-span-2"
+                >{{ __('Optional request details')
+                }}<textarea
+                  v-model="draft.requestNotes"
+                  rows="2"
+                  class="field-input h-auto py-2"
                 />
-                <LinkControl
-                  v-model="draft.internationalCountry"
-                  doctype="Country"
-                  :label="__('Country')"
-                  :placeholder="__('Select a country')"
-                />
-                <label class="field-label md:col-span-2">
-                  {{ __('International Request Details') }}
-                  <textarea
-                    v-model="draft.internationalDetails"
-                    rows="3"
-                    class="field-input h-auto py-2"
-                  />
-                </label>
-              </template>
+              </label>
             </div>
           </section>
 
@@ -566,6 +505,14 @@
                   'Matches use the unsaved requirements above. Select multiple units or record an unmatched Requested Unit.',
                 )
               "
+            />
+            <BuyerUnitSuggestions
+              v-if="isMatchRequested && scopedInterest"
+              :lead-id="leadId"
+              :interest="scopedInterest"
+              review-in-action
+              @select="selectSuggestion"
+              @open-unit="(name) => openUnit({ name })"
             />
             <div
               class="mb-3 flex flex-wrap items-end gap-3 rounded-lg bg-surface-gray-1 p-3"
@@ -599,14 +546,19 @@
             >
               {{ draft.selectionNotice }}
             </p>
-            <div v-if="selectedUnitCards.length" class="mb-3 flex flex-wrap gap-2">
+            <div
+              v-if="selectedUnitCards.length"
+              class="mb-3 flex flex-wrap gap-2"
+            >
               <span
                 v-for="unit in selectedUnitCards"
                 :key="`selected-${unit.name}`"
                 class="rounded-full bg-surface-blue-2 px-2.5 py-1 text-xs font-medium text-ink-blue-3"
               >
                 {{ unit.unit_number || unit.sku || unit.name }} ·
-                {{ unit.inventory_type || unit.interest_category || __('Unit') }}
+                {{
+                  unit.inventory_type || unit.interest_category || __('Unit')
+                }}
               </span>
             </div>
 
@@ -661,7 +613,9 @@
                     <p class="mt-1 font-semibold text-ink-gray-9">
                       {{
                         formatPrice(
-                          unit.effective_price ?? unit.total_gross ?? unit.price,
+                          unit.effective_price ??
+                            unit.total_gross ??
+                            unit.price,
                           unit.budget_currency || filterOptions.currency,
                         )
                       }}
@@ -712,6 +666,7 @@
                   class="mt-3"
                   :label="__('Open Unit')"
                   variant="ghosted"
+                  type="button"
                   @click.stop="openUnit(unit)"
                 />
               </div>
@@ -819,7 +774,11 @@
 
         <div class="mt-4 flex items-center justify-between gap-3 border-t pt-4">
           <p class="text-xs text-ink-gray-5">
-            {{ __('Workflow changes are saved only when Submit Action succeeds. Optional uploads are private Lead attachments.') }}
+            {{
+              __(
+                'Workflow changes are saved only when Submit Action succeeds. Optional uploads are private Lead attachments.',
+              )
+            }}
           </p>
           <div class="flex gap-2">
             <Button
@@ -842,20 +801,19 @@
 </template>
 
 <script setup>
+import BuyerRequirementCriteria from '@/components/BuyerRequirementCriteria.vue'
+import BuyerUnitSuggestions from '@/components/BuyerUnitSuggestions.vue'
+import { linkedCriteriaPayload, normalizeMinBeds } from '@/utils/buyerCriteria'
 import CurrencyBudgetInput from '@/components/Controls/CurrencyBudgetInput.vue'
 import LinkControl from '@/components/Controls/Link.vue'
 import {
   CANONICAL_MEETING_PURPOSES,
   DEAL_RENT,
-  DEAL_TYPES,
   INVENTORY_SEARCH_SCOPES,
   buildInterestCriteriaPayload,
   canBeginClosing,
-  canRentCategory,
   closingNeedsSuccessor,
   closingProjectedStatus,
-  compoundFilters,
-  compoundIsCompatible,
   counterpartyMeetingPurpose,
   formatCurrencyAmount,
   hasValue,
@@ -872,7 +830,16 @@ import {
 } from '@/utils/interestWorkflow'
 import { isBuyerLead } from '@/utils/leadRole'
 import { Button, Dialog, FileUploader, call, toast } from 'frappe-ui'
-import { computed, defineComponent, h, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import {
+  computed,
+  defineComponent,
+  h,
+  onBeforeUnmount,
+  reactive,
+  ref,
+  watch,
+  nextTick,
+} from 'vue'
 import { useRouter } from 'vue-router'
 
 const SectionTitle = defineComponent({
@@ -1022,17 +989,18 @@ const filterOptions = reactive({
   currency: '',
   unitTypeCategories: {},
 })
-const availableCompounds = ref([])
 const selectedUnitRecords = ref(new Map())
 const bundleRequestId = ref('')
-let compoundRequest = 0
 let matchRequest = 0
+let filterRequest = 0
+let resetting = false
 const draft = reactive({})
 const router = useRouter()
 const inventorySearchScopes = INVENTORY_SEARCH_SCOPES
-const dealTypes = DEAL_TYPES
 const todayIso = frappeNowDateTime().slice(0, 10)
-const activeBudgetCurrency = computed(() => draft.budgetCurrency || filterOptions.currency || '')
+const activeBudgetCurrency = computed(
+  () => draft.budgetCurrency || filterOptions.currency || '',
+)
 
 const actionType = computed(() => props.action?.action_type || '')
 const actionPurpose = computed(() => props.action?.purpose || '')
@@ -1072,7 +1040,9 @@ const isNegotiation = computed(
   () => actionType.value === 'Negotiation Follow-up',
 )
 const isClosing = computed(
-  () => actionType.value === 'Closing' && actionPurpose.value === 'Contract Signing',
+  () =>
+    actionType.value === 'Closing' &&
+    actionPurpose.value === 'Contract Signing',
 )
 const canSchedule = computed(
   () =>
@@ -1103,23 +1073,19 @@ const showInterestBlock = computed(
         draft.updateInterest) ||
       (isOfferDecision.value && draft.offerDecision === 'Change Requirements')),
 )
-const isInventoryInterest = computed(() =>
-  ['Resale', 'Primary'].includes(draft.interestCategory),
+const isInventoryInterest = computed(
+  () =>
+    ['Resale', 'Primary', 'Brokerage Request'].includes(
+      draft.interestCategory,
+    ) ||
+    (draft.interestCategory === 'International' &&
+      draft.internationalType === 'Real Estate'),
 )
 const hasPropertyCriteria = computed(() =>
   isPropertyRequirement(draft.interestCategory, draft.internationalType),
 )
-const canRentInterest = computed(() => canRentCategory(draft.interestCategory))
 const isRentRequest = computed(() => isRentDeal(draft))
 // The comparable budget for matching: monthly rent when renting, total price when buying.
-const matchBudget = computed(() =>
-  isRentRequest.value ? draft.rentBudget : draft.buyerBudget,
-)
-const unitTypeLinkFilters = computed(() =>
-  draft.preferredUnitCategory
-    ? { unit_category: draft.preferredUnitCategory }
-    : {},
-)
 const showSmartMatch = computed(
   () => showInterestBlock.value && isInventoryInterest.value,
 )
@@ -1152,7 +1118,8 @@ const scopedRows = computed(() => {
 })
 const counterpartyRows = computed(() =>
   scopedRows.value.filter((row) => {
-    const status = row.workflow_status || scopedInterest.value?.workflow_status || ''
+    const status =
+      row.workflow_status || scopedInterest.value?.workflow_status || ''
     return counterpartyMeetingPurpose(row, status) === actionPurpose.value
   }),
 )
@@ -1160,9 +1127,13 @@ const counterpartyInterestOptions = computed(() =>
   counterpartyRows.value.map((row) => row.name),
 )
 const offerRowOptions = computed(() => scopedRows.value.map((row) => row.name))
-const scopedInterest = computed(() =>
-  scopedRows.value.length === 1 ? scopedRows.value[0] : null,
-)
+const scopedInterest = computed(() => {
+  const names =
+    props.action?.interest_row_names || props.action?.interest_rows || []
+  return names.length === 1 && scopedRows.value.length === 1
+    ? scopedRows.value[0]
+    : null
+})
 const rowLabels = computed(() =>
   Object.fromEntries(
     (props.context?.interest_rows || []).map((row) => [row.name, row.label]),
@@ -1174,22 +1145,27 @@ const nextActionLabels = computed(() =>
     nextActionOptions.value.map((item) => [item.key, item.label]),
   ),
 )
-const compoundLinkFilters = computed(() =>
-  compoundFilters(draft.preferredDestination, draft.preferredDeveloper),
-)
 const selectedUnitCards = computed(() =>
-  draft.selectedUnits.map((name) => selectedUnitRecords.value.get(name)).filter(Boolean),
+  draft.selectedUnits
+    .map((name) => selectedUnitRecords.value.get(name))
+    .filter(Boolean),
 )
 const counterpartyMeetingTitle = computed(() =>
-  isDeveloperMeeting.value ? __('Primary Developer Context') : __('Resale Owner Context'),
+  isDeveloperMeeting.value
+    ? __('Primary Developer Context')
+    : __('Resale Owner Context'),
 )
 const counterpartyMeetingDescription = computed(() =>
   isDeveloperMeeting.value
-    ? __('Developer Meeting is limited to one active Primary unit with its actual developer and no owner.')
+    ? __(
+        'Developer Meeting is limited to one active Primary unit with its actual developer and no owner.',
+      )
     : __('Owner Meeting is limited to one active owner-listed Resale unit.'),
 )
 const counterpartyMeetingSelectionLabel = computed(() =>
-  isDeveloperMeeting.value ? __('Primary Unit / Developer') : __('Resale Unit / Owner'),
+  isDeveloperMeeting.value
+    ? __('Primary Unit / Developer')
+    : __('Resale Unit / Owner'),
 )
 
 const dialogTitle = computed(
@@ -1227,8 +1203,8 @@ const resultSectionDescription = computed(() => {
 })
 
 function resetDraft() {
+  resetting = true
   bundleRequestId.value = createClientRequestId()
-  compoundRequest += 1
   matchRequest += 1
   selectedUnitRecords.value = new Map()
   const snapshot = requestSnapshot(scopedInterest.value || {}, props.lead || {})
@@ -1265,6 +1241,10 @@ function resetDraft() {
     interestCategory: isMatchRequested.value
       ? scopedInterest.value?.interest_category || ''
       : '',
+    typeChoices: snapshot.typeChoices,
+    placeChoices: snapshot.placeChoices,
+    minBeds: snapshot.minBeds,
+    nanny: snapshot.nanny,
     preferredDestination: snapshot.preferredDestination,
     legacyPreferredArea:
       scopedInterest.value?.requested_area || props.lead?.preferred_area || '',
@@ -1285,10 +1265,10 @@ function resetDraft() {
     preferredDeveloper: snapshot.preferredDeveloper,
     preferredFinishing: snapshot.preferredFinishing,
     preferredDeliveryDate: snapshot.preferredDeliveryDate,
-    requestNotes: '',
-    internationalType: '',
-    internationalCountry: '',
-    internationalDetails: '',
+    requestNotes: scopedInterest.value?.request_notes || '',
+    internationalType: scopedInterest.value?.international_type || '',
+    internationalCountry: scopedInterest.value?.international_country || '',
+    internationalDetails: scopedInterest.value?.international_details || '',
     selectedUnits: [],
     requestedUnit: false,
     strictFilters: false,
@@ -1304,7 +1284,16 @@ function resetDraft() {
     notes: '',
   })
   matches.value = []
+  matchesLoading.value = false
   callStarted.value = false
+  if (isMatchRequested.value && props.action?.suggested_unit) {
+    const name = props.action.suggested_unit
+    selectedUnitRecords.value.set(name, { name, suggestion_draft: true })
+    draft.selectedUnits = [name]
+  }
+  nextTick(() => {
+    resetting = false
+  })
 }
 
 function mergeCurrentOption(options, value) {
@@ -1312,6 +1301,7 @@ function mergeCurrentOption(options, value) {
 }
 
 async function loadFilterOptions() {
+  const request = ++filterRequest
   if (!draft.interestCategory) return
   try {
     const result = await call(
@@ -1322,6 +1312,7 @@ async function loadFilterOptions() {
         deal_type: normalizeDealType(draft.dealType, draft.interestCategory),
       },
     )
+    if (request !== filterRequest || !show.value) return
     if (result?.unit_types?.length)
       filterOptions.unitTypes = mergeCurrentOption(
         result.unit_types,
@@ -1353,6 +1344,10 @@ async function loadMatches() {
         lead: props.leadId,
         interest: scopedInterest.value?.name || null,
         interest_category: draft.interestCategory,
+        ...linkedCriteriaPayload(draft),
+        min_beds: normalizeMinBeds(draft.minBeds) ?? '',
+        international_type: draft.internationalType || '',
+        international_country: draft.internationalCountry || '',
         inventory_search_scope: scopeForCategory(
           draft.interestCategory,
           draft.inventorySearchScope,
@@ -1360,16 +1355,11 @@ async function loadMatches() {
         ),
         deal_type: normalizeDealType(draft.dealType, draft.interestCategory),
         search: draft.matchSearch || null,
-        destination: draft.preferredDestination || '',
-        project: draft.preferredProject || '',
-        developer: draft.preferredDeveloper || '',
-        unit_category: draft.preferredUnitCategory || '',
-        physical_unit_type: draft.preferredUnitType || null,
-        finishing_type: draft.preferredFinishing || null,
+        finishing_type: draft.preferredFinishing || '',
         max_price:
           !isRentRequest.value && hasValue(draft.buyerBudget)
             ? draft.buyerBudget
-            : null,
+            : '',
         rent_budget:
           isRentRequest.value && hasValue(draft.rentBudget)
             ? draft.rentBudget
@@ -1389,7 +1379,9 @@ async function loadMatches() {
     )
     if (request !== matchRequest || !show.value) return
     matches.value = result?.units || []
-    matches.value.forEach((unit) => selectedUnitRecords.value.set(unit.name, unit))
+    matches.value.forEach((unit) =>
+      selectedUnitRecords.value.set(unit.name, unit),
+    )
     clearIncompatibleSelectedUnits()
     if (result?.currency) {
       filterOptions.currency = result.currency
@@ -1397,13 +1389,15 @@ async function loadMatches() {
     }
     if (
       draft.strictFilters &&
-      (hasValue(draft.downPaymentBudget) || hasValue(draft.monthlyInstallmentBudget)) &&
+      (hasValue(draft.downPaymentBudget) ||
+        hasValue(draft.monthlyInstallmentBudget)) &&
       !matches.value.length
     )
       draft.selectionNotice = __(
         'Exact finance filters exclude units with unknown payment-plan data. Clear Exact filters to compare those units without inventing affordability.',
       )
   } catch (error) {
+    if (request !== matchRequest || !show.value) return
     toast.error(
       error.messages?.[0] ||
         error.message ||
@@ -1421,37 +1415,39 @@ function validateInterestRequirements({ requireResolution = true } = {}) {
   }
   if (hasPropertyCriteria.value) {
     if (
-      !draft.preferredDestination ||
-      (isInventoryInterest.value && (!draft.preferredUnitType || !hasValue(matchBudget.value)))
+      !draft.placeChoices?.length ||
+      draft.placeChoices.some((row) => !row.destination)
     ) {
-      toast.error(
-        isRentRequest.value
-          ? __('Destination, unit type, and maximum monthly rent are required.')
-          : __('Destination, unit type, and maximum budget are required.'),
-      )
+      toast.error(__('Choose at least one linked Destination.'))
       return false
     }
-    if (
-      draft.preferredUnitCategory &&
-      draft.preferredUnitType &&
-      filterOptions.unitTypeCategories?.[draft.preferredUnitType] &&
-      filterOptions.unitTypeCategories[draft.preferredUnitType] !==
-        draft.preferredUnitCategory
-    ) {
-      toast.error(
-        __('Unit Type {0} is not in Unit Category {1}.', [
-          draft.preferredUnitType,
-          draft.preferredUnitCategory,
-        ]),
-      )
+    if (draft.typeChoices?.some((row) => !row.unit_category)) {
+      toast.error(__('Resolve each Unit Type to its canonical Unit Category.'))
       return false
     }
+    if (hasValue(draft.minBeds) && normalizeMinBeds(draft.minBeds) === null) {
+      toast.error(__('Minimum beds must be a whole number, zero or greater.'))
+      return false
+    }
+    const mainBudgetRequired =
+      requireResolution &&
+      ['Resale', 'Primary'].includes(draft.interestCategory)
     if (isRentRequest.value) {
-      if (!isValidCurrencyAmount(draft.rentBudget, { required: isInventoryInterest.value })) {
-        toast.error(__('Maximum monthly rent must be zero or a positive amount.'))
+      if (
+        !isValidCurrencyAmount(draft.rentBudget, {
+          required: mainBudgetRequired,
+        })
+      ) {
+        toast.error(
+          __('Maximum monthly rent must be zero or a positive amount.'),
+        )
         return false
       }
-    } else if (!isValidCurrencyAmount(draft.buyerBudget, { required: isInventoryInterest.value })) {
+    } else if (
+      !isValidCurrencyAmount(draft.buyerBudget, {
+        required: mainBudgetRequired,
+      })
+    ) {
       toast.error(__('Maximum total budget must be zero or a positive amount.'))
       return false
     }
@@ -1463,19 +1459,29 @@ function validateInterestRequirements({ requireResolution = true } = {}) {
       toast.error(__('Optional budget amounts must be zero or positive.'))
       return false
     }
-    if (!draft.budgetCurrency && !filterOptions.currency) {
+    if (
+      !draft.budgetCurrency &&
+      !filterOptions.currency &&
+      [
+        draft.rentBudget,
+        draft.buyerBudget,
+        draft.downPaymentBudget,
+        draft.monthlyInstallmentBudget,
+      ].some(hasValue)
+    ) {
       toast.error(
-        __('Set a budget currency before matching or saving; no currency is assumed.'),
+        __(
+          'Set a budget currency before matching or saving; no currency is assumed.',
+        ),
       )
       return false
     }
   }
-  if (draft.preferredDeliveryDate && !isIsoCalendarDate(draft.preferredDeliveryDate)) {
+  if (
+    draft.preferredDeliveryDate &&
+    !isIsoCalendarDate(draft.preferredDeliveryDate)
+  ) {
     toast.error(__('Select a valid delivery date.'))
-    return false
-  }
-  if (draft.interestCategory === 'Brokerage Request' && !draft.requestNotes) {
-    toast.error(__('Brokerage requirements are mandatory.'))
     return false
   }
   if (
@@ -1515,54 +1521,17 @@ function toggleUnit(name) {
   draft.selectedUnits = [...selected]
 }
 
-async function loadCompounds() {
-  const request = ++compoundRequest
-  if (!draft.preferredDestination) {
-    availableCompounds.value = []
-    if (draft.preferredProject) draft.preferredProject = ''
-    return
-  }
-  try {
-    const result = await call('real_estate_crm_customs.api.get_requirement_compounds', {
-      destination: draft.preferredDestination,
-      developer: draft.preferredDeveloper || null,
-    })
-    if (request !== compoundRequest || !show.value) return
-    availableCompounds.value = result?.compounds || []
-    if (result?.currency) {
-      filterOptions.currency = result.currency
-      if (!draft.budgetCurrency) draft.budgetCurrency = result.currency
-    }
-    const currentCompound = availableCompounds.value.find((item) => item.name === draft.preferredProject)
-    if (draft.preferredProject && (!currentCompound || !compoundIsCompatible(currentCompound,
-      draft.preferredDestination, draft.preferredDeveloper))) {
-      draft.preferredProject = ''
-      draft.selectionNotice = __('Incompatible Compound cleared after Destination or Developer changed.')
-    }
-    if (!draft.preferredProject && draft.preferredDeveloper && availableCompounds.value.length === 1) {
-      draft.preferredProject = availableCompounds.value[0].name
-    }
-  } catch (error) {
-    if (request === compoundRequest) {
-      availableCompounds.value = []
-      toast.error(error.messages?.[0] || error.message || __('Could not load eligible Compounds.'))
-    }
-  }
-}
-
 function clearIncompatibleSelectedUnits() {
-  const criteria = {
-    preferredDestination: draft.preferredDestination,
-    preferredProject: draft.preferredProject,
-    preferredDeveloper: draft.preferredDeveloper,
-    inventorySearchScope: draft.inventorySearchScope,
-  }
+  const criteria = { ...draft }
   const incompatible = selectedUnitCards.value.filter(
-    (unit) => !selectedUnitIsCompatible(unit, criteria),
+    (unit) =>
+      !unit.suggestion_draft && !selectedUnitIsCompatible(unit, criteria),
   )
   if (!incompatible.length) return
   const rejected = new Set(incompatible.map((unit) => unit.name))
-  draft.selectedUnits = draft.selectedUnits.filter((name) => !rejected.has(name))
+  draft.selectedUnits = draft.selectedUnits.filter(
+    (name) => !rejected.has(name),
+  )
   draft.selectionNotice = __(
     'Incompatible draft unit selections were cleared after your Destination, Developer, Compound, or search-scope change.',
   )
@@ -1637,8 +1606,12 @@ function counterpartyOption(row, status, scope = {}) {
 
 function normalizedPolicyOptions() {
   return (props.context?.allowed_next_actions || [])
-    .filter((item) => item?.action_type &&
-      (item.action_type !== 'Meeting' || CANONICAL_MEETING_PURPOSES.includes(item.purpose)))
+    .filter(
+      (item) =>
+        item?.action_type &&
+        (item.action_type !== 'Meeting' ||
+          CANONICAL_MEETING_PURPOSES.includes(item.purpose)),
+    )
     .map((item) => ({
       ...item,
       key: actionKey(item),
@@ -1743,9 +1716,7 @@ function projectedInterestStatus() {
         'Owner/Unit Unavailable',
         'Seller/Unit Unavailable',
         'Cancelled',
-      ].includes(
-        draft.outcome,
-      )
+      ].includes(draft.outcome)
     )
       return 'Negotiating'
   }
@@ -1763,7 +1734,13 @@ function independentInterestOptions() {
   }
   const options = []
   if (status === 'Requested') {
-    if (['Resale', 'Primary'].includes(row.interest_category))
+    if (
+      ['Resale', 'Primary', 'Brokerage Request'].includes(
+        row.interest_category,
+      ) ||
+      (row.interest_category === 'International' &&
+        row.international_type === 'Real Estate')
+    )
       options.push({
         ...scope,
         action_type: 'Add Interest',
@@ -1867,7 +1844,10 @@ function buildNextActionOptions() {
   if (scopedInterest.value) options = independentInterestOptions()
   if (showInterestBlock.value) options = interestDrivenOptions()
   if (isOfferDecision.value) options = offerDecisionOptions()
-  if (isSendOffer.value || (isClosing.value && draft.outcome === 'Contract Signed'))
+  if (
+    isSendOffer.value ||
+    (isClosing.value && draft.outcome === 'Contract Signed')
+  )
     options = []
   const seen = new Set()
   return options.filter((item) => {
@@ -1948,7 +1928,9 @@ function validateResult() {
       throw new Error(__('Select the contract-signing outcome.'))
     if (draft.outcome === 'Contract Signed') {
       if (!draft.contractReference)
-        throw new Error(__('Contract reference is required for Contract Signed.'))
+        throw new Error(
+          __('Contract reference is required for Contract Signed.'),
+        )
       if (!isIsoDateOnOrBeforeToday(draft.contractSignedDate))
         throw new Error(
           __('Contract signed date is required and cannot be in the future.'),
@@ -2056,6 +2038,7 @@ async function submitBundle() {
     toast.error(__('Buyer workflow actions require Party Role = Buyer.'))
     return
   }
+  if (submitting.value) return
   const dispatchWindow = isSendOffer.value
     ? window.open('about:blank', '_blank')
     : null
@@ -2070,7 +2053,9 @@ async function submitBundle() {
       action: buildActionPayload(),
       result: buildResultPayload(),
       interest,
-      client_request_id: bundleRequestId.value || (bundleRequestId.value = createClientRequestId()),
+      client_request_id:
+        bundleRequestId.value ||
+        (bundleRequestId.value = createClientRequestId()),
     }
     submitting.value = true
     const result = await call(
@@ -2120,23 +2105,34 @@ function close() {
 
 watch(
   () => draft.interestCategory,
-  async (category) => {
+  async (category, previous) => {
+    if (resetting || previous === undefined) {
+      if (category) await loadFilterOptions()
+      return
+    }
     matchRequest += 1
     matches.value = []
     draft.selectedUnits = []
     draft.requestedUnit = false
     // Primary and International requests are always purchases.
     draft.dealType = normalizeDealType(draft.dealType, category)
-    draft.inventorySearchScope = draft.inventorySearchScope === 'Both' &&
-      draft.dealType !== DEAL_RENT
-      ? 'Both' : scopeForCategory(category, '', draft.dealType)
+    draft.inventorySearchScope =
+      draft.inventorySearchScope === 'Both' && draft.dealType !== DEAL_RENT
+        ? 'Both'
+        : scopeForCategory(category, '', draft.dealType)
     if (category) await loadFilterOptions()
   },
 )
 watch(
   () => draft.dealType,
   async (dealType, previous) => {
-    if (!show.value || dealType === previous || previous === undefined) return
+    if (
+      resetting ||
+      !show.value ||
+      dealType === previous ||
+      previous === undefined
+    )
+      return
     matchRequest += 1
     matches.value = []
     draft.selectedUnits = []
@@ -2148,56 +2144,36 @@ watch(
     if (draft.interestCategory) await loadFilterOptions()
   },
 )
-watch(
-  () => draft.preferredUnitCategory,
-  (category, previous) => {
-    if (!show.value || category === previous || previous === undefined) return
-    // A Unit Type from another category no longer fits the narrowed list.
-    const typeCategory = filterOptions.unitTypeCategories?.[draft.preferredUnitType]
-    if (category && draft.preferredUnitType && typeCategory && typeCategory !== category) {
-      draft.preferredUnitType = ''
-    }
-  },
-)
-
-watch(
-  () => [draft.preferredDestination, draft.preferredDeveloper],
-  async () => {
-    if (!showInterestBlock.value || !hasPropertyCriteria.value) return
-    await loadCompounds()
-    clearIncompatibleSelectedUnits()
-  },
-)
-
-watch(
-  () => [draft.preferredProject, draft.inventorySearchScope],
-  async () => {
-    if (draft.preferredProject && showInterestBlock.value) {
-      let compound = availableCompounds.value.find((item) => item.name === draft.preferredProject)
-      if (!compound && draft.preferredDestination) {
-        const result = await call('real_estate_crm_customs.api.get_requirement_compounds', {
-          destination: draft.preferredDestination,
-        })
-        compound = result?.compounds?.find((item) => item.name === draft.preferredProject)
-      }
-      if (compound && compound.destination === draft.preferredDestination) {
-        draft.preferredDeveloper = compound.developer || ''
-      } else if (draft.preferredProject) {
-        draft.preferredProject = ''
-      }
-    }
-    clearIncompatibleSelectedUnits()
-  },
-)
+function applyCriteria(values) {
+  Object.assign(draft, values)
+}
+function selectSuggestion(suggestion) {
+  if (suggestion.interest !== scopedInterest.value?.name) return
+  const name = suggestion.unit
+  selectedUnitRecords.value.set(name, {
+    ...suggestion,
+    name,
+    match_score: suggestion.score,
+    suggestion_draft: true,
+  })
+  draft.selectedUnits = [...new Set([...draft.selectedUnits, name])]
+  draft.requestedUnit = false
+  draft.selectionNotice = __(
+    'Suggestion selected for review. Final Submit rechecks eligibility; no offer has been sent.',
+  )
+}
 
 let matchRefreshTimer = null
 watch(
   () => [
     draft.interestCategory,
     draft.dealType,
-    draft.preferredDestination,
-    draft.preferredUnitCategory,
-    draft.preferredUnitType,
+    JSON.stringify(draft.placeChoices),
+    JSON.stringify(draft.typeChoices),
+    draft.minBeds,
+    draft.nanny,
+    draft.internationalCountry,
+    draft.internationalType,
     draft.rentBudget,
     draft.buyerBudget,
     draft.downPaymentBudget,
@@ -2213,25 +2189,25 @@ watch(
   () => {
     matchRequest += 1
     clearTimeout(matchRefreshTimer)
-    clearIncompatibleSelectedUnits()
-    if (
-      !showSmartMatch.value ||
-      !draft.preferredDestination ||
-      (isInventoryInterest.value && (!draft.preferredUnitType || !hasValue(matchBudget.value)))
-    )
-      return
+    if (!resetting) clearIncompatibleSelectedUnits()
+    if (resetting) return
+    if (!showSmartMatch.value || !draft.placeChoices?.length) return
     matchRefreshTimer = setTimeout(loadMatches, 450)
   },
 )
 
-watch(show, (value) => {
-  if (value) resetDraft()
-  else {
-    compoundRequest += 1
-    matchRequest += 1
-    clearTimeout(matchRefreshTimer)
-  }
-})
+watch(
+  show,
+  (value) => {
+    if (value) resetDraft()
+    else {
+      filterRequest += 1
+      matchRequest += 1
+      clearTimeout(matchRefreshTimer)
+    }
+  },
+  { immediate: true },
+)
 onBeforeUnmount(() => clearTimeout(matchRefreshTimer))
 </script>
 

@@ -44,11 +44,13 @@
         <div class="flex flex-wrap gap-2">
           <template v-if="interest.is_active && interest.current_action">
             <Button
+              type="button"
               :label="currentActionLabel(interest.current_action)"
               variant="solid"
               @click="$emit('execute-action', interest.current_action)"
             />
             <Button
+              type="button"
               :label="__('Cancel Action')"
               variant="subtle"
               @click="$emit('cancel-action', interest.current_action)"
@@ -58,6 +60,7 @@
             <Button
               v-for="action in interest.allowed_actions || []"
               :key="`${interest.name}-${action.action_type}-${action.purpose}`"
+              type="button"
               :label="action.label"
               :variant="
                 action.action_type === 'Offer Decision' ? 'solid' : 'subtle'
@@ -66,13 +69,18 @@
             />
           </template>
           <Button
-            v-if="interest.workflow_status === 'Requested' && !interest.current_action"
+            v-if="
+              interest.workflow_status === 'Requested' &&
+              !interest.current_action
+            "
+            type="button"
             :label="__('Edit Requirements')"
             variant="subtle"
             @click="$emit('edit', interest)"
           />
           <Button
             v-if="interest.is_active && !interest.deletion_request_status"
+            type="button"
             :label="__('Request Deletion')"
             variant="subtle"
             @click="$emit('request-delete', interest)"
@@ -85,11 +93,13 @@
             "
           >
             <Button
+              type="button"
               :label="__('Approve Deletion')"
               variant="subtle"
               @click="$emit('review', interest, 'Approve')"
             />
             <Button
+              type="button"
               :label="__('Reject Deletion')"
               variant="subtle"
               @click="$emit('review', interest, 'Reject')"
@@ -99,7 +109,10 @@
       </div>
 
       <div class="mt-4 grid gap-3 text-sm md:grid-cols-2 xl:grid-cols-4">
-        <Fact :label="__('Category')" :value="interest.interest_category" />
+        <Fact
+          :label="__('Inventory Type')"
+          :value="buyerInventoryLabel(interest)"
+        />
         <Fact
           :label="__('Unit / Request')"
           :value="
@@ -108,23 +121,62 @@
         />
         <Fact
           :label="__('Requested Destination')"
-          :value="interest.requested_destination || interest.requested_area"
+          :value="choiceLabels(interest).places || interest.requested_area"
         />
         <Fact
           :label="__('Requested Type')"
-          :value="interest.requested_unit_type"
+          :value="choiceLabels(interest).types"
+        />
+        <Fact :label="__('Category')" :value="interest.deal_type || 'Buy'" />
+        <Fact
+          v-if="interest.deal_type === 'Rent'"
+          :label="__('Maximum Monthly Rent')"
+          :value="
+            formatPrice(
+              requirementAmount(interest, 'requested_rent_budget'),
+              interest.budget_currency,
+            )
+          "
+        />
+        <template v-else>
+          <Fact
+            :label="__('Requested Budget')"
+            :value="
+              formatPrice(
+                requirementAmount(interest, 'requested_budget'),
+                interest.budget_currency,
+              )
+            "
+          />
+          <Fact
+            :label="__('Down Payment Budget')"
+            :value="
+              formatPrice(
+                requirementAmount(interest, 'requested_down_payment_budget'),
+                interest.budget_currency,
+              )
+            "
+          />
+          <Fact
+            :label="__('Monthly Installment Budget / month')"
+            :value="
+              formatPrice(
+                requirementAmount(
+                  interest,
+                  'requested_monthly_installment_budget',
+                ),
+                interest.budget_currency,
+              )
+            "
+          />
+        </template>
+        <Fact
+          :label="__('Minimum Beds')"
+          :value="interest.min_beds ?? interest.requested_min_beds ?? '—'"
         />
         <Fact
-          :label="__('Requested Budget')"
-          :value="formatPrice(interest.requested_budget, interest.budget_currency)"
-        />
-        <Fact
-          :label="__('Down Payment Budget')"
-          :value="formatPrice(interest.requested_down_payment_budget, interest.budget_currency)"
-        />
-        <Fact
-          :label="__('Monthly Installment Budget / month')"
-          :value="formatPrice(interest.requested_monthly_installment_budget, interest.budget_currency)"
+          :label="__('Nanny')"
+          :value="interest.nanny || interest.requested_nanny || 'Any'"
         />
         <Fact
           :label="__('Delivery Deadline')"
@@ -138,11 +190,27 @@
         />
       </div>
 
+      <BuyerUnitSuggestions
+        v-if="
+          leadId &&
+          interest.workflow_status === 'Requested' &&
+          interest.is_active
+        "
+        class="mt-4"
+        :lead-id="leadId"
+        :interest="interest"
+        @select="reviewSuggestion(interest, $event)"
+        @open-unit="$emit('open-unit', $event)"
+      />
       <p
         v-if="interest.workflow_status === 'Closing'"
         class="mt-4 rounded-lg bg-surface-amber-1 p-3 text-sm text-ink-amber-3"
       >
-        {{ __('Contract signing is in progress. The Unit is reserved; this deal is not Closed Won yet.') }}
+        {{
+          __(
+            'Contract signing is in progress. The Unit is reserved; this deal is not Closed Won yet.',
+          )
+        }}
       </p>
       <div
         v-if="interest.workflow_status === 'Closed Won'"
@@ -151,14 +219,18 @@
         <p class="font-semibold">{{ __('Signed deal — Closed Won') }}</p>
         <p>{{ __('Contract Reference') }}: {{ interest.contract_reference }}</p>
         <p>{{ __('Signed Date') }}: {{ interest.contract_signed_date }}</p>
-        <p class="text-xs">{{ __('Recorded by') }}: {{ interest.contract_recorded_by }} · {{ interest.closed_won_at }}</p>
+        <p class="text-xs">
+          {{ __('Recorded by') }}: {{ interest.contract_recorded_by }} ·
+          {{ interest.closed_won_at }}
+        </p>
         <a
           v-if="safeContractUrl(interest.signed_contract)"
           :href="safeContractUrl(interest.signed_contract)"
           target="_blank"
           rel="noopener noreferrer"
           class="mt-2 inline-block font-medium underline"
-        >{{ __('Open signed contract') }}</a>
+          >{{ __('Open signed contract') }}</a
+        >
       </div>
 
       <div
@@ -202,16 +274,26 @@
 </template>
 
 <script setup>
-import { formatCurrencyAmount } from '@/utils/interestWorkflow'
+import BuyerUnitSuggestions from '@/components/BuyerUnitSuggestions.vue'
+import {
+  buyerInventoryLabel,
+  choiceLabels,
+  suggestionReviewAction,
+} from '@/utils/buyerCriteria'
+import {
+  formatCurrencyAmount,
+  requirementAmount,
+} from '@/utils/interestWorkflow'
 import { Button } from 'frappe-ui'
 import { defineComponent, h } from 'vue'
 
 defineProps({
   rows: { type: Array, default: () => [] },
+  leadId: { type: String, default: '' },
   canReview: { type: Boolean, default: false },
 })
 
-defineEmits([
+const emit = defineEmits([
   'execute-action',
   'plan-action',
   'cancel-action',
@@ -233,11 +315,20 @@ const Fact = defineComponent({
         h(
           'p',
           { class: 'mt-1 break-words font-medium text-ink-gray-8' },
-          factProps.value || __('—'),
+          factProps.value === null ||
+            factProps.value === undefined ||
+            factProps.value === ''
+            ? __('—')
+            : factProps.value,
         ),
       ])
   },
 })
+
+function reviewSuggestion(interest, suggestion) {
+  const action = suggestionReviewAction(interest, suggestion)
+  if (action) emit('plan-action', action)
+}
 
 function currentActionLabel(action) {
   if (action.workflow_status === 'In Progress')
@@ -264,6 +355,9 @@ function formatPrice(value, currency) {
 }
 
 function safeContractUrl(value) {
-  return typeof value === 'string' && (/^\/(?:private\/)?files\//.test(value) || /^https:\/\//.test(value)) ? value : null
+  return typeof value === 'string' &&
+    (/^\/(?:private\/)?files\//.test(value) || /^https:\/\//.test(value))
+    ? value
+    : null
 }
 </script>

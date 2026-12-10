@@ -291,7 +291,9 @@ yarn test          # watch mode
 yarn test:run      # single run (CI)
 ```
 
-**Current state**: 6 test files · 118 tests · ~250ms
+The files below describe the scripting test subset, not the complete December
+suite. Actual current counts/results are in backend [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md).
+Real-estate criteria/intake/suggestion wiring is documented in the [December handoff](../docs/real-estate-december-intake.md).
 
 ### Test files
 

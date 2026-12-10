@@ -1,3 +1,10 @@
+import {
+  typeChoicesFrom,
+  placeChoicesFrom,
+  linkedCriteriaPayload,
+  unitMatchesLinkedChoices,
+} from './buyerCriteria'
+
 export const INVENTORY_SEARCH_SCOPES = Object.freeze([
   'Resale',
   'Primary',
@@ -30,6 +37,13 @@ export function hasValue(value) {
 
 export function firstPresent(...values) {
   return values.find(hasValue)
+}
+
+export function requirementAmount(source, field) {
+  const present = source[field + '_set']
+  return present !== null && present !== undefined && !Number(present)
+    ? undefined
+    : source[field]
 }
 
 export function normalizeCurrencyAmount(value) {
@@ -82,6 +96,7 @@ export const RENT_CATEGORIES = Object.freeze(['Resale', 'Brokerage Request'])
 export function scopeForCategory(category, currentScope = '', dealType = '') {
   // Renting exists only for Owner-listed Resale Units.
   if (dealType === DEAL_RENT) return 'Resale'
+  if (category === 'International') return 'International'
   if (INVENTORY_SEARCH_SCOPES.includes(currentScope)) return currentScope
   return category === 'Primary' ? 'Primary' : 'Resale'
 }
@@ -106,7 +121,11 @@ export function isRentDeal(draft = {}) {
  * Unit Types allowed for a Unit Category. ``typeCategories`` maps
  * Unit Type -> Unit Category. Types with no category stay selectable.
  */
-export function unitTypesForCategory(unitTypes = [], typeCategories = {}, category = '') {
+export function unitTypesForCategory(
+  unitTypes = [],
+  typeCategories = {},
+  category = '',
+) {
   if (!category) return [...unitTypes]
   return unitTypes.filter((name) => {
     const owner = typeCategories?.[name]
@@ -127,45 +146,69 @@ export function requestSnapshot(source = {}, lead = {}) {
   const fallback = (sourceValues, leadValues) =>
     firstPresent(...sourceValues, ...(isPersistedInterest ? [] : leadValues))
 
+  const choiceSource = isPersistedInterest ? source : { ...lead, ...source }
   return {
-    preferredDestination: fallback(
-      [source.requested_destination, source.preferred_destination, source.destination],
-      [lead.preferred_destination],
-    ) || '',
+    typeChoices: typeChoicesFrom(choiceSource),
+    placeChoices: placeChoicesFrom(choiceSource),
+    minBeds:
+      source.min_beds ?? requirementAmount(source, 'requested_min_beds') ?? '',
+    nanny:
+      (source.nanny || source.requested_nanny) === 'Required'
+        ? 'Required'
+        : 'Any',
+    preferredDestination:
+      fallback(
+        [
+          source.requested_destination,
+          source.preferred_destination,
+          source.destination,
+        ],
+        [lead.preferred_destination],
+      ) || '',
     dealType:
       fallback([source.deal_type], [lead.deal_type]) === DEAL_RENT
         ? DEAL_RENT
         : DEAL_BUY,
-    preferredUnitCategory: fallback(
-      [
-        source.requested_unit_category,
-        source.preferred_unit_category,
-        source.unit_category,
-      ],
-      [lead.preferred_unit_category],
-    ) || '',
-    preferredUnitType: fallback(
-      [source.requested_unit_type, source.preferred_unit_type, source.unit_type],
-      [lead.preferred_unit_type],
-    ) || '',
+    preferredUnitCategory:
+      fallback(
+        [
+          source.requested_unit_category,
+          source.preferred_unit_category,
+          source.unit_category,
+        ],
+        [lead.preferred_unit_category],
+      ) || '',
+    preferredUnitType:
+      fallback(
+        [
+          source.requested_unit_type,
+          source.preferred_unit_type,
+          source.unit_type,
+        ],
+        [lead.preferred_unit_type],
+      ) || '',
     rentBudget: fallback(
-      [source.requested_rent_budget, source.rent_budget],
+      [requirementAmount(source, 'requested_rent_budget'), source.rent_budget],
       [lead.requested_rent_budget],
     ),
     buyerBudget: fallback(
-      [source.requested_budget, source.buyer_budget, source.budget],
+      [
+        requirementAmount(source, 'requested_budget'),
+        source.buyer_budget,
+        source.budget,
+      ],
       [lead.buyer_budget],
     ),
     downPaymentBudget: fallback(
       [
-        source.requested_down_payment_budget,
+        requirementAmount(source, 'requested_down_payment_budget'),
         source.down_payment_budget,
       ],
       [lead.requested_down_payment_budget, lead.down_payment_budget],
     ),
     monthlyInstallmentBudget: fallback(
       [
-        source.requested_monthly_installment_budget,
+        requirementAmount(source, 'requested_monthly_installment_budget'),
         source.monthly_installment_budget,
       ],
       [
@@ -173,46 +216,45 @@ export function requestSnapshot(source = {}, lead = {}) {
         lead.monthly_installment_budget,
       ],
     ),
-    preferredDeliveryDate: fallback(
-      [
-        source.requested_delivery_date,
-        source.preferred_delivery_date,
-        source.delivery_date,
-      ],
-      [lead.requested_delivery_date, lead.preferred_delivery_date],
-    ) || '',
-    inventorySearchScope: fallback(
-      [source.inventory_search_scope],
-      [lead.inventory_search_scope],
-    ) || '',
-    budgetCurrency: fallback(
-      [source.budget_currency],
-      [lead.budget_currency],
-    ) || '',
-    preferredProject: fallback(
-      [
-        source.requested_project,
-        source.preferred_compound,
-        source.project,
-      ],
-      [lead.preferred_compound],
-    ) || '',
-    preferredDeveloper: fallback(
-      [
-        source.requested_developer,
-        source.preferred_developer,
-        source.developer,
-      ],
-      [lead.preferred_developer],
-    ) || '',
-    preferredFinishing: fallback(
-      [
-        source.requested_finishing_type,
-        source.preferred_finishing_type,
-        source.finishing_type,
-      ],
-      [lead.preferred_finishing_type],
-    ) || '',
+    preferredDeliveryDate:
+      fallback(
+        [
+          source.requested_delivery_date,
+          source.preferred_delivery_date,
+          source.delivery_date,
+        ],
+        [lead.requested_delivery_date, lead.preferred_delivery_date],
+      ) || '',
+    inventorySearchScope:
+      fallback(
+        [source.inventory_search_scope],
+        [lead.inventory_search_scope],
+      ) || '',
+    budgetCurrency:
+      fallback([source.budget_currency], [lead.budget_currency]) || '',
+    preferredProject:
+      fallback(
+        [source.requested_project, source.preferred_compound, source.project],
+        [lead.preferred_compound],
+      ) || '',
+    preferredDeveloper:
+      fallback(
+        [
+          source.requested_developer,
+          source.preferred_developer,
+          source.developer,
+        ],
+        [lead.preferred_developer],
+      ) || '',
+    preferredFinishing:
+      fallback(
+        [
+          source.requested_finishing_type,
+          source.preferred_finishing_type,
+          source.finishing_type,
+        ],
+        [lead.preferred_finishing_type],
+      ) || '',
   }
 }
 
@@ -234,7 +276,10 @@ export function isCanonicalMeetingPurpose(purpose) {
 }
 
 export function isCanonicalMeetingAction(action = {}) {
-  return action.action_type !== 'Meeting' || isCanonicalMeetingPurpose(action.purpose)
+  return (
+    action.action_type !== 'Meeting' ||
+    isCanonicalMeetingPurpose(action.purpose)
+  )
 }
 
 export function canonicalMeetingActions(actions = []) {
@@ -253,11 +298,16 @@ export function isPersistedInterestSnapshot(source = {}) {
 export function buildInterestCriteriaPayload(draft) {
   const dealType = normalizeDealType(draft.dealType, draft.interestCategory)
   const renting = dealType === DEAL_RENT
+  const types = typeChoicesFrom(draft)
+  const places = placeChoicesFrom(draft)
+  const type = types.length === 1 ? types[0] : {}
+  const place = places.length === 1 ? places[0] : {}
   return {
+    ...linkedCriteriaPayload(draft),
     deal_type: dealType,
-    preferred_destination: draft.preferredDestination || null,
-    preferred_unit_category: draft.preferredUnitCategory || null,
-    preferred_unit_type: draft.preferredUnitType || null,
+    preferred_destination: place.destination || null,
+    preferred_unit_category: type.unit_category || null,
+    preferred_unit_type: type.unit_type || null,
     // A Rent request is budgeted by monthly rent; purchase budgets do not apply.
     buyer_budget: renting ? null : normalizeCurrencyAmount(draft.buyerBudget),
     down_payment_budget: renting
@@ -274,8 +324,8 @@ export function buildInterestCriteriaPayload(draft) {
       dealType,
     ),
     budget_currency: draft.budgetCurrency || null,
-    preferred_compound: draft.preferredProject || null,
-    preferred_developer: draft.preferredDeveloper || null,
+    preferred_compound: place.project || null,
+    preferred_developer: place.developer || null,
     preferred_finishing_type: draft.preferredFinishing || null,
   }
 }
@@ -350,9 +400,18 @@ export function compoundIsCompatible(compound, destination, developer) {
 
 export function selectedUnitIsCompatible(unit, criteria = {}) {
   if (!unit) return true
+  const linked =
+    'typeChoices' in criteria ||
+    'type_choices' in criteria ||
+    'placeChoices' in criteria ||
+    'place_choices' in criteria
+  if (linked && !unitMatchesLinkedChoices(unit, criteria)) return false
   const scope = criteria.inventorySearchScope || ''
-  const category = unit.interest_category || unit.inventory_type || unit.category
+  const category =
+    unit.interest_category || unit.inventory_type || unit.category
   if (scope && scope !== 'Both' && category && category !== scope) return false
+  if (scope === 'Both' && category === 'International') return false
+  if (linked) return true
   if (
     criteria.preferredDestination &&
     unit.destination &&
@@ -405,27 +464,45 @@ export function isIsoDateOnOrBeforeToday(value, today = new Date()) {
 export function requirementDialogDependencies(callEndpoint) {
   let requestNumber = 0
   return async (values, previous = {}) => {
-    const destinationChanged = values.preferred_destination !== previous.preferred_destination
-    const developerChanged = values.preferred_developer !== previous.preferred_developer
-    const compoundChanged = values.preferred_compound !== previous.preferred_compound
+    const destinationChanged =
+      values.preferred_destination !== previous.preferred_destination
+    const developerChanged =
+      values.preferred_developer !== previous.preferred_developer
+    const compoundChanged =
+      values.preferred_compound !== previous.preferred_compound
     if (!destinationChanged && !developerChanged && !compoundChanged) return
     const request = ++requestNumber
     if (!values.preferred_destination) {
       values.preferred_compound = ''
       return
     }
-    const resolveCompound = compoundChanged && Boolean(values.preferred_compound) && !destinationChanged && !developerChanged
-    const response = await callEndpoint('real_estate_crm_customs.api.get_requirement_compounds', {
-      destination: values.preferred_destination,
-      developer: resolveCompound ? null : values.preferred_developer || null,
-    })
+    const resolveCompound =
+      compoundChanged &&
+      Boolean(values.preferred_compound) &&
+      !destinationChanged &&
+      !developerChanged
+    const response = await callEndpoint(
+      'real_estate_crm_customs.api.get_requirement_compounds',
+      {
+        destination: values.preferred_destination,
+        developer: resolveCompound ? null : values.preferred_developer || null,
+      },
+    )
     if (request !== requestNumber) return
-    if (response?.currency && !values.budget_currency) values.budget_currency = response.currency
+    if (response?.currency && !values.budget_currency)
+      values.budget_currency = response.currency
     const compounds = response?.compounds || []
-    const current = compounds.find((item) => item.name === values.preferred_compound)
+    const current = compounds.find(
+      (item) => item.name === values.preferred_compound,
+    )
     if (values.preferred_compound && !current) values.preferred_compound = ''
-    else if (resolveCompound && current) values.preferred_developer = current.developer || ''
-    if (!values.preferred_compound && values.preferred_developer && compounds.length === 1)
+    else if (resolveCompound && current)
+      values.preferred_developer = current.developer || ''
+    if (
+      !values.preferred_compound &&
+      values.preferred_developer &&
+      compounds.length === 1
+    )
       values.preferred_compound = compounds[0].name
   }
 }

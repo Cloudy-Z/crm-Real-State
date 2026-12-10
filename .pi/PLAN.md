@@ -269,7 +269,7 @@ this.field('lost_reason')
 
 3. **Props > inject for public API** — Components accept props for their core inputs. inject/provide is for internal wiring only.
 
-4. **Test pure logic first** — Extract functions to utility files, write unit tests, then wire into components. Vitest is already set up (118 tests, ~250ms).
+4. **Test pure logic first** — Extract functions to utility files, write unit tests, then wire into components. Vitest is configured; use backend [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md) for actual current results rather than the old scripting-only count.
 
 5. **Incremental, independently shippable** — Each phase merges and is usable on its own.
 

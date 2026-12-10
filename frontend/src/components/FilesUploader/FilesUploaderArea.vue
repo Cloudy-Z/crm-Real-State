@@ -84,6 +84,7 @@
             </div>
             <FormControl
               v-model="file.private"
+              :disabled="Boolean(options.private)"
               type="checkbox"
               class="[&>label]:text-sm [&>label]:text-ink-gray-5"
               :label="__('Private')"
@@ -153,7 +154,7 @@ const cameraImage = ref(null)
 
 const allowMultiple = ref(props.options.allowMultiple == false ? false : true)
 const disableFileBrowser = ref(props.options.disableFileBrowser || true)
-const allowWebLink = ref(props.options.allowWebLink == false ? false : true)
+const allowWebLink = ref(!props.options.private && props.options.allowWebLink !== false)
 const allowTakePhoto = ref(
   props.options.allowTakePhoto || window.navigator.mediaDevices || false,
 )
@@ -281,7 +282,7 @@ function addFiles(fileArray) {
         requestSucceeded: false,
         errorMessage: null,
         uploading: false,
-        private: !makeAttachmentsPublic.value,
+        private: Boolean(props.options.private || !makeAttachmentsPublic.value),
       }
     })
 

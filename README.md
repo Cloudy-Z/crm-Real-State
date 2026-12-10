@@ -23,7 +23,7 @@
 
 ## Real-estate fork documentation
 
-This fork supplies the `/crm` portal for the v16 real-estate custom app. Read the [portal agent guide](AGENTS.md) and the [released system guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/TECHNICAL_GUIDE.md). The [December Buyer and Unit form handoff](docs/real-estate-december-intake.md) describes a proposed change, not a released feature.
+This fork supplies the `/crm` portal for the v16 real-estate custom app. Read the [portal agent guide](AGENTS.md) and the [system technical guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/TECHNICAL_GUIDE.md). The [December Buyer and Unit handoff](docs/real-estate-december-intake.md) describes the implemented working-tree contract: linked alternatives, optional initial prices, locked Owner/source intake and internal suggestion review. Commercial readiness is independent of optional private packet media; no public website or publishing work is included. See [Smart Match](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/SMART_MATCH.md) and [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md) for current matching rules and actual checks/deployment status.
 
 ## Frappe CRM
 

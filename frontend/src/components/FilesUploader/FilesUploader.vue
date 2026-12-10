@@ -54,14 +54,14 @@
         </div>
         <div class="flex gap-2">
           <Button
-            v-if="isAllPrivate && files.length"
+            v-if="!options.private && isAllPrivate && files.length"
             variant="subtle"
             :label="__('Set all as public')"
             :disabled="fileUploadStarted"
             @click="setAllPublic"
           />
           <Button
-            v-else-if="files.length"
+            v-else-if="!options.private && files.length"
             variant="subtle"
             :label="__('Set all as private')"
             :disabled="fileUploadStarted"
@@ -176,7 +176,7 @@ function attachFile(file, i) {
   const args = {
     fileObj: file.fileObj || {},
     type: file.type,
-    private: file.private,
+    private: Boolean(props.options.private || file.private),
     fileUrl: file.fileUrl,
     folder: props.options.folder,
     doctype: props.doctype,

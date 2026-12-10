@@ -70,7 +70,7 @@
                 {{ __(row.label) }}
               </p>
               <p class="mt-1 truncate text-sm text-ink-gray-9">
-                {{ formatSummaryValue(row.value) }}
+                {{ formatSummaryValue(row.value, row.fieldname) }}
               </p>
             </div>
           </div>
@@ -95,11 +95,25 @@
         </div>
       </section>
 
+      <section v-if="showUnitInsights && unitInsights?.readiness" class="rounded-xl border bg-surface-white p-4 shadow-sm">
+        <h2 class="text-base font-semibold text-ink-gray-9">{{ unitInsights.readiness.ready ? __('Ready for inventory') : __('Not ready for inventory') }}</h2>
+        <ul v-if="unitInsights.readiness.missing?.length" class="mt-2 list-disc ps-5 text-sm text-ink-gray-7">
+          <li v-for="reason in unitInsights.readiness.missing" :key="reason">{{ __(readinessLabel(reason)) }}</li>
+        </ul>
+        <template v-if="unitInsights.readiness.packet_ready != null">
+          <h3 class="mt-3 text-sm font-medium">{{ unitInsights.readiness.packet_ready ? __('Private sales packet complete') : __('Private sales packet incomplete') }}</h3>
+          <p class="text-xs text-ink-gray-6">{{ __('Missing marketing files do not block internal matching. Nothing is published online.') }}</p>
+          <ul class="mt-1 list-disc ps-5 text-sm text-ink-gray-7">
+            <li v-for="reason in (unitInsights.readiness.packet_missing || []).filter(r => !unitInsights.readiness.missing.includes(r))" :key="reason">{{ __(readinessLabel(reason)) }}</li>
+          </ul>
+        </template>
+      </section>
       <section class="rounded-xl border bg-surface-white p-4 shadow-sm sm:p-6">
+        <p v-if="doctype === 'Real Estate Unit' && isNew" class="mb-3 text-sm text-ink-gray-6">{{ __('Save the Unit first, then attach its private floor plan, payment sheet and photos.') }}</p>
         <FieldLayout
           v-if="layout.data"
           :key="canWrite ? 'write' : 'read'"
-          :tabs="layout.data"
+          :tabs="doctype === 'Real Estate Unit' ? unitFormTabs(layout.data, doc, { persistedOwner, isNew }) : layout.data"
           :data="doc"
           :doctype="doctype"
           :context="canWrite ? null : fieldLayoutContext"
@@ -182,6 +196,7 @@ import DeleteLinkedDocModal from '@/components/DeleteLinkedDocModal.vue'
 import ErrorPage from '@/components/ErrorPage.vue'
 import FieldLayout from '@/components/FieldLayout/FieldLayout.vue'
 import LayoutHeader from '@/components/LayoutHeader.vue'
+import { readinessLabel, syncUnitProject, unitFormTabs } from '@/utils/unitIntake'
 import { isMobileView } from '@/composables/settings'
 import { useDocument } from '@/data/document'
 import { usersStore } from '@/stores/users'
@@ -225,6 +240,8 @@ const {
 
 const doc = computed(() => document.doc || {})
 const unitInsights = ref(null)
+const persistedOwner = ref('')
+watch(() => [doc.value?.name, doc.value?.modified], () => { persistedOwner.value = isNew.value ? '' : doc.value.owner_lead || '' }, { immediate: true })
 const viewedUnitNames = new Set()
 const showUnitInsights = computed(() =>
   doctype === 'Real Estate Unit' && !isNew.value && Boolean(doc.value?.name),
@@ -392,10 +409,28 @@ watch(
     document.doc?.name,
     document.doc?.unit_category,
     document.doc?.record_type,
+    document.doc?.destination,
+    document.doc?.developer,
   ],
   applyDependentLinkFilters,
   { immediate: true },
 )
+
+// Listing Purpose is stored, not agent-editable. Derive the new form's
+// sale/rent controls from the same Owner intent used by the Unit controller.
+watch(() => document.doc?.owner_lead, async owner => {
+  if (doctype !== 'Real Estate Unit' || !isNew.value || !document.doc) return
+  if (!owner) { document.doc.listing_purpose = 'For Sale'; return }
+  try {
+    const row = await call('frappe.client.get_value', { doctype: 'CRM Lead', filters: owner, fieldname: 'owner_intent' })
+    if (document.doc.owner_lead === owner) document.doc.listing_purpose = ({ Rent: 'For Rent', 'Sell or Rent': 'For Sale or Rent' })[row?.owner_intent] || 'For Sale'
+  } catch { /* Server checks readable Owner and derives the purpose again at insert. */ }
+})
+
+watch(() => document.doc?.project, (project, previous) => {
+  if (doctype !== 'Real Estate Unit' || !project || (!isNew.value && !previous && !document.isDirty)) return
+  syncUnitProject(document.doc, { project: previous }, call).catch(() => {})
+})
 
 // A Unit Type from another category is cleared when the category changes,
 // so the saved category always matches the Unit Type (the server enforces it).
@@ -460,7 +495,9 @@ function addPhase() {
   })
 }
 
-function formatSummaryValue(value) {
+function formatSummaryValue(value, fieldname) {
+  if (fieldname === 'total_selling_price' && !Number(value)) return __('Price not set')
+  if (['total_selling_price', 'rental_monthly_rate'].includes(fieldname) && value != null) return value
   if (value === null || value === undefined || value === '') return __('—')
   if (value === 1 || value === true) return __('Yes')
   if (value === 0 || value === false) return __('No')
@@ -498,6 +535,7 @@ async function saveRecord() {
     onSuccess() {
       toast.success(__('{0} updated successfully', [config.entityLabel]))
       document.reload?.()
+      if (showUnitInsights.value) call('real_estate_crm_customs.owner_workflow.get_unit_insights', { unit: doc.value.name }).then(result => { unitInsights.value = result }).catch(() => { unitInsights.value = null })
     },
     onError(err) {
       formError.value =
@@ -525,6 +563,7 @@ usePageMeta(() => ({ title: title.value }))
 onMounted(async () => {
   if (isNew.value) {
     document.doc = newRealEstateDocument(config)
+    if (doctype === 'Real Estate Unit') document.doc.listing_purpose = 'For Sale'
     document.fieldPropertyOverrides = {}
     if (doctype === 'Real Estate Project' && route.query.parent_compound) {
       document.doc.record_type = 'Phase'

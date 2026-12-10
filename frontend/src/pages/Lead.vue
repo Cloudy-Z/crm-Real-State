@@ -60,7 +60,8 @@
               <Button
                 :label="__('Add Property')"
                 variant="solid"
-                @click="addOwnerProperty"
+                :disabled="!canAddOwnerProperty"
+                @click="addOwnerProperty()"
               />
               <Button
                 :label="__('Assign Existing')"
@@ -94,6 +95,7 @@
                   @click="openWhatsAppWithSubject"
                 />
               </div>
+              <span v-if="doc.investor" class="w-fit rounded bg-surface-blue-1 px-2 py-1 text-xs font-medium text-ink-blue-3">{{ __('Investor') }}</span>
               <LeadActionWeb
                 :context="actionContext.data || {}"
                 :loading="actionContext.loading"
@@ -130,39 +132,6 @@
                 :progress="leadProgress.data || {}"
                 :loading="leadProgress.loading"
               />
-
-              <!-- Card 3: Interest Details -->
-              <div
-                class="rounded border border-outline-gray-1 bg-surface-white p-4"
-              >
-                <div class="mb-3 flex items-center justify-between gap-3">
-                  <div>
-                    <div class="text-sm font-medium text-ink-gray-9">
-                      {{ __('Interest Details') }}
-                    </div>
-                    <div class="text-xs text-ink-gray-6">
-                      {{ __('Buyer requirements and preferences.') }}
-                    </div>
-                  </div>
-                  <Button
-                    :label="__('Edit')"
-                    variant="subtle"
-                    @click="editBuyerInterestPreferences"
-                  />
-                </div>
-                <div class="grid gap-3 text-sm md:grid-cols-2 xl:grid-cols-4">
-                  <div
-                    v-for="item in buyerInterestPreferenceRows"
-                    :key="item.label"
-                    class="rounded bg-surface-gray-1 p-3"
-                  >
-                    <div class="text-xs text-ink-gray-5">{{ item.label }}</div>
-                    <div class="mt-1 font-medium text-ink-gray-9">
-                      {{ item.value || __('—') }}
-                    </div>
-                  </div>
-                </div>
-              </div>
 
               <!-- Card 4: Workflow-only inventory and request history -->
               <div
@@ -210,6 +179,7 @@
               <LeadInterestWorkboard
                 v-else
                 :rows="interestWorkboardRows"
+                :lead-id="leadId"
                 :can-review="canReviewInterestDeletion"
                 @execute-action="openUnifiedAction"
                 @plan-action="openUnifiedAction"
@@ -263,7 +233,7 @@
                       {{ __('Finishing Type') }}
                     </th>
                     <th class="px-4 py-3 font-medium">
-                      {{ __('Total Gross') }}
+                      {{ __('Total Selling Price') }}
                     </th>
                     <th class="px-4 py-3 font-medium">{{ __('Status') }}</th>
                   </tr>
@@ -303,7 +273,7 @@
                     <td class="px-4 py-3 text-ink-gray-8">
                       {{
                         formatPrice(
-                          row.effective_price ?? row.total_gross ?? row.price,
+                          row.total_selling_price || row.total_gross || null,
                         )
                       }}
                     </td>
@@ -523,6 +493,12 @@
     @start-call="executePhoneCall"
     @submitted="handleUnifiedActionSubmitted"
   />
+  <BuyerRequirementEditDialog
+    v-model="showBuyerRequirementEdit"
+    :lead-id="leadId"
+    :interest="editingBuyerRequirement"
+    @saved="reloadActionWeb"
+  />
   <UnitSelectionDialog
     v-model="showInterestUnitPicker"
     :lead-id="leadId"
@@ -567,6 +543,7 @@ import SLASection from '@/components/SLASection.vue'
 import CustomActions from '@/components/CustomActions.vue'
 import ConvertToDealModal from '@/components/Modals/ConvertToDealModal.vue'
 import UnitSelectionDialog from '@/components/Modals/UnitSelectionDialog.vue'
+import BuyerRequirementEditDialog from '@/components/Modals/BuyerRequirementEditDialog.vue'
 import LeadProgressGraph from '@/components/LeadProgressGraph.vue'
 import LeadSmartEvents from '@/components/LeadSmartEvents.vue'
 import LeadInterestWorkboard from '@/components/LeadInterestWorkboard.vue'
@@ -580,6 +557,7 @@ import {
   isTranslatable,
 } from '@/utils'
 import { getView } from '@/utils/view'
+import { ownerIntakePayload, syncUnitProject, unitFormTabs } from '@/utils/unitIntake'
 import { renderFieldLayoutDialog } from '@/utils/renderFieldLayoutDialog'
 import {
   DEAL_RENT,
@@ -642,6 +620,8 @@ const showDeleteLinkedDocModal = ref(false)
 const showConvertToDealModal = ref(false)
 const showFilesUploader = ref(false)
 const showInterestUnitPicker = ref(false)
+const showBuyerRequirementEdit = ref(false)
+const editingBuyerRequirement = ref(null)
 const showUnifiedActionDialog = ref(false)
 const unifiedAction = ref(null)
 const unifiedForceImmediate = ref(false)
@@ -867,7 +847,7 @@ const linkedPropertiesDescription = computed(() =>
     ? __('Buyer interest details plus one or many selected inventory units.')
     : isOwnerLead.value
       ? __(
-        'Owner property list: property identity, compound, developer, type, listing purpose, price or rent, and status.',
+        'Owner property list: identity, location, type, price and availability.',
         )
       : __('Select Buyer or Owner in Party Role before using real-estate workflows.'),
 )
@@ -890,20 +870,6 @@ const sections = createResource({
 // ---------------------------------------------------------------------------
 // Computed Rows
 // ---------------------------------------------------------------------------
-const buyerInterestPreferenceRows = computed(() => [
-  { label: __('Preferred Destination'), value: formatPreferredDestination() },
-  { label: __('Unit Type'), value: doc.value.preferred_unit_type },
-  { label: __('Developer'), value: doc.value.preferred_developer },
-  { label: __('Compound'), value: doc.value.preferred_compound },
-  { label: __('Finishing Type'), value: doc.value.preferred_finishing_type },
-  { label: __('Delivery Date'), value: doc.value.preferred_delivery_date },
-  { label: __('Budget'), value: formatPrice(doc.value.buyer_budget) },
-  {
-    label: __('Primary Buyer'),
-    value: doc.value.is_primary_buyer ? __('Yes') : __('No'),
-  },
-])
-
 const callFlagsRows = computed(() => [
   {
     label: __('Interest Status'),
@@ -929,18 +895,6 @@ const callFlagsRows = computed(() => [
 function formatPrice(value) {
   if (value === null || value === undefined || value === '') return __('—')
   return value
-}
-
-function formatPreferredDestination() {
-  if (
-    !doc.value.preferred_destination &&
-    !doc.value.preferred_area &&
-    !doc.value.buyer_budget
-  )
-    return ''
-  return [doc.value.preferred_destination || doc.value.preferred_area]
-    .filter(Boolean)
-    .join(' ')
 }
 
 // ---------------------------------------------------------------------------
@@ -1490,12 +1444,19 @@ async function editInterestRecord(row) {
   if (!category) return false
   if (
     row.workflow_status !== 'Requested' ||
+    row.current_action ||
     row.deletion_request_status === 'Pending Manager Approval'
   ) {
     toast.info(
       __('Only unlocked Requested interests can be edited. Workflow changes remain available through Action Web.'),
     )
     return false
+  }
+
+  if (isPropertyRequirement(category, row.international_type) || category === 'International') {
+    editingBuyerRequirement.value = row
+    showBuyerRequirementEdit.value = true
+    return true
   }
 
   let values = {
@@ -1704,98 +1665,6 @@ function formatDateTime(value) {
 }
 
 // ---------------------------------------------------------------------------
-// Interest Preferences Edit (standalone)
-// ---------------------------------------------------------------------------
-async function editBuyerInterestPreferences() {
-  if (!isBuyerLead.value) {
-    toast.error(__('Only buyer leads can have interest details'))
-    return
-  }
-
-  let values = await renderFieldLayoutDialog({
-    title: __('Edit Interest Details'),
-    size: 'xl',
-    defaults: {
-      preferred_destination: doc.value.preferred_destination,
-      preferred_unit_type: doc.value.preferred_unit_type,
-      preferred_developer: doc.value.preferred_developer,
-      preferred_compound: doc.value.preferred_compound,
-      preferred_finishing_type: doc.value.preferred_finishing_type,
-      preferred_delivery_date: doc.value.preferred_delivery_date,
-      budget_currency: doc.value.budget_currency,
-      inventory_search_scope: doc.value.inventory_search_scope || 'Both',
-      buyer_budget: doc.value.buyer_budget,
-    },
-    fields: (current) => [
-      {
-        fieldname: 'preferred_destination',
-        fieldtype: 'Link',
-        label: __('Preferred Destination'),
-        options: 'Real Estate Destination',
-      },
-      {
-        fieldname: 'preferred_unit_type',
-        fieldtype: 'Link',
-        label: __('Unit Type'),
-        options: 'Real Estate Unit Type',
-      },
-      {
-        fieldname: 'preferred_developer',
-        fieldtype: 'Link',
-        label: __('Developer'),
-        options: 'Property Developer',
-      },
-      {
-        fieldname: 'preferred_compound',
-        fieldtype: 'Link',
-        label: __('Preferred Compound'),
-        options: 'Real Estate Project',
-        link_filters: compoundFilters(current.preferred_destination, current.preferred_developer),
-      },
-      {
-        fieldname: 'preferred_finishing_type',
-        fieldtype: 'Select',
-        label: __('Finishing Type'),
-        options: '\nCore & Shell\nSemi-Finished\nFully Finished',
-      },
-      {
-        fieldname: 'preferred_delivery_date',
-        fieldtype: 'Date',
-        label: __('Delivery Date'),
-      },
-      { fieldname: 'buyer_budget', fieldtype: 'Currency', label: __('Budget'), options: 'budget_currency' },
-      { fieldname: 'budget_currency', fieldtype: 'Link', label: __('Budget Currency'), options: 'Currency' },
-      { fieldname: 'inventory_search_scope', fieldtype: 'Select', label: __('Inventory Search Scope'), options: '\nResale\nPrimary\nBoth' },
-    ],
-    onChange: requirementDialogDependencies(call),
-    onSubmit: (current) => validateRequirementAmounts(current, ''),
-    submitLabel: __('Save Interest Details'),
-  })
-
-  if (!values) return
-
-  Object.entries(values).forEach(([fieldname, value]) => {
-    doc.value[fieldname] = value
-  })
-
-  document.save.submit(null, {
-    onSuccess: () => {
-      sections.reload()
-      toast.success(__('Interest details updated'))
-    },
-    onError: (err) => {
-      toast.error(err.messages?.[0] || __('Error updating interest details'))
-      document.reload?.()
-    },
-  })
-}
-
-// ---------------------------------------------------------------------------
-// Unit selection remains available through the Add Interest workflow action.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
 // Owner guided listing workflow (separate from Buyer Interest actions)
 // ---------------------------------------------------------------------------
 function actionReference(action) {
@@ -1812,7 +1681,7 @@ async function runOwnerWorkflowAction(action) {
     return
   }
   if (action.action_type === 'Add Property') {
-    await addOwnerProperty()
+    await addOwnerProperty(action)
     return
   }
 
@@ -1854,7 +1723,7 @@ async function ownerActionDialogValues(action) {
         fields: [
           {
             fieldname: 'outcome', fieldtype: 'Select', label: __('Availability Result'), reqd: 1,
-            options: 'Still Available\nTemporarily Unavailable\nRe-price\nWithdrawn\nSold Elsewhere',
+            options: 'Still Available\nReview Documents\nTemporarily Unavailable\nRe-price\nWithdrawn\nSold Elsewhere',
           },
           {
             fieldname: 'next_verification_due', fieldtype: 'Date', label: __('Next Verification Date'),
@@ -1925,9 +1794,13 @@ async function ownerActionDialogValues(action) {
   }
   if (action.action_type === 'Price Decision') {
     return renderFieldLayoutDialog({
-      title: __('Owner Price Decision'),
+      title: action.purpose === 'Collect Owner Price' ? __('Collect Owner Price') : __('Owner Price Decision'),
+      defaults: action.purpose === 'Collect Owner Price' ? { outcome: 'Owner Set Price' } : {},
       fields: [
-        { fieldname: 'outcome', fieldtype: 'Select', label: __('Owner Decision'), reqd: 1, options: 'Accepted\nOwner Set Price\nRe-price\nDeclined' },
+        { fieldname: 'outcome', fieldtype: 'Select', label: __('Owner Decision'), reqd: 1, options: action.purpose === 'Collect Owner Price' ? 'Owner Set Price\nRe-price\nDeclined' : 'Accepted\nOwner Set Price\nRe-price\nDeclined' },
+        ...[ ['paid','Paid'], ['remaining','Remaining'], ['paid_maintenance','Paid Maintenance'], ['remaining_maintenance','Remaining Maintenance'] ].map(([fieldname, label]) => ({ fieldname, fieldtype: 'Currency', label: __(label), depends_on: "eval:doc.outcome == 'Owner Set Price'" })),
+        { fieldname: 'over_type', fieldtype: 'Select', label: __('Over Type'), options: '\nNet\nGross', depends_on: "eval:doc.outcome == 'Owner Set Price'" },
+        { fieldname: 'maintenance_included', fieldtype: 'Check', label: __('Include Paid Maintenance in Down Payment'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
         { fieldname: 'owner_over_price', fieldtype: 'Currency', label: __('Owner Over Price'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
         { fieldname: 'owner_monthly_rent', fieldtype: 'Currency', label: __('Owner Monthly Rent'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
         { fieldname: 'owner_daily_rent', fieldtype: 'Currency', label: __('Owner Daily Rent'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
@@ -1937,15 +1810,32 @@ async function ownerActionDialogValues(action) {
     }).then((values) => values && ({
       ...values,
       owner_prices: {
-        over_price: values.owner_over_price,
+        paid: values.paid, remaining: values.remaining, over_type: values.over_type,
+        paid_maintenance: values.paid_maintenance, remaining_maintenance: values.remaining_maintenance,
+        maintenance_included: values.maintenance_included, over_price: values.owner_over_price,
         rental_monthly_rate: values.owner_monthly_rent,
         rental_daily_rate: values.owner_daily_rent,
       },
     }))
   }
   if (action.action_type === 'Listing Documents') {
+    let saved
+    try {
+      saved = await call('frappe.client.get', { doctype: 'Real Estate Unit', name: action.unit })
+    } catch (err) {
+      toast.error(err.messages?.[0] || __('Cannot load existing documents for this Unit.'))
+      return null
+    }
+    const ownership = saved.owner_documents?.find(row => ['Ownership Contract', 'Title Deed / Registration'].includes(row.document_type)) || {}
+    const identity = saved.owner_documents?.find(row => row.document_type === 'Owner National ID / Passport') || {}
     return renderFieldLayoutDialog({
       title: __('Owner Documents and Listing Agreement'),
+      defaults: {
+        ownership_document: ownership.document_type, ownership_document_status: ownership.document_status || 'Received',
+        ownership_document_file: ownership.file, owner_id_document_status: identity.document_status || 'Received',
+        owner_id_document_file: identity.file,
+        ...Object.fromEntries(['listing_agreement_type', 'listing_agreement_reference', 'listing_agreement_signed_on', 'listing_agreement_expires_on', 'listing_commission_percent', 'listing_agreement_file'].map(key => [key, saved[key]])),
+      },
       fields: [
         { fieldname: 'ownership_document', fieldtype: 'Select', label: __('Ownership Proof'), reqd: 1, options: 'Ownership Contract\nTitle Deed / Registration' },
         { fieldname: 'ownership_document_status', fieldtype: 'Select', label: __('Ownership Proof Status'), reqd: 1, options: 'Received\nVerified' },
@@ -1958,13 +1848,14 @@ async function ownerActionDialogValues(action) {
         { fieldname: 'listing_agreement_expires_on', fieldtype: 'Date', label: __('Agreement Expires On') },
         { fieldname: 'listing_commission_percent', fieldtype: 'Percent', label: __('Listing Commission %') },
         { fieldname: 'listing_agreement_file', fieldtype: 'Attach', label: __('Signed Listing Agreement File'), private: true },
-        { fieldname: 'mark_listed', fieldtype: 'Check', label: __('Documents verified — publish the listing to Buyer matching') },
+        { fieldname: 'mark_listed', fieldtype: 'Check', label: __('Approve Owner documents for internal listing') },
         ...common,
       ],
       submitLabel: __('Save Documents'),
     }).then((values) => values && ({
         ...values,
         owner_documents: [
+          ...(saved.owner_documents || []).filter(row => row !== ownership && row !== identity),
           { document_type: values.ownership_document, document_status: values.ownership_document_status, file: values.ownership_document_file },
           { document_type: 'Owner National ID / Passport', document_status: values.owner_id_document_status, file: values.owner_id_document_file },
         ],
@@ -2004,62 +1895,40 @@ const OWNER_INTENT_LISTING_PURPOSE = {
   'Sell or Rent': 'For Sale or Rent',
 }
 
-async function addOwnerProperty() {
-  if (!isOwnerLead.value) {
-    toast.error(__('Add Property is available only for Owner leads.'))
-    return
-  }
+const canAddOwnerProperty = computed(() => {
+  const ctx = ownerWorkflow.data
+  if (!ctx || ctx.qualification !== 'Interested') return false
+  return ctx.current_action ? ctx.current_action.action_type === 'Add Property'
+    : ctx.allowed_actions?.some(a => a.action_type === 'Add Property')
+})
+
+async function addOwnerProperty(action = null) {
+  if (!isOwnerLead.value || !canAddOwnerProperty.value) return
+  action = action || ownerWorkflow.data?.current_action
+  const lead = props.leadId
+  const client_request_id = window.crypto.randomUUID()
   const values = await renderFieldLayoutDialog({
-    title: __('Add Owner Property'),
-    doctype: 'Real Estate Unit',
-    size: '5xl',
-    defaults: {
-      owner_lead: props.leadId,
-      inventory_type: 'Resale',
-      status: 'Available',
-      area_uom: 'Sq M',
-      listing_purpose:
-        OWNER_INTENT_LISTING_PURPOSE[doc.value.owner_intent] || 'For Sale',
-      pricing_method: 'Owner Price',
-      bedrooms: 0,
-      bathrooms: 0,
-      has_nanny_room: 0,
-      has_driver_room: 0,
-      has_storage_room: 0,
-      has_parking: 0,
-      paid: 0,
-      over_price: 0,
-      remaining: 0,
-    },
+    title: __('Add Owner Property'), doctype: 'Real Estate Unit', size: '5xl',
+    defaults: { owner_lead: lead, inventory_type: 'Resale', area_uom: 'Sq M', over_type: 'Net',
+      listing_purpose: OWNER_INTENT_LISTING_PURPOSE[doc.value.owner_intent] || 'For Sale', pricing_method: 'Owner Price' },
+    transformTabs: (tabs, data) => unitFormTabs(tabs, data, { ownerIntake: true }),
+    onChange: (data, previous) => syncUnitProject(data, previous, call),
     submitLabel: __('Create Owner Unit'),
+    onSubmit: async (data) => {
+      const unit_data = ownerIntakePayload(data)
+      if (action?.name) {
+        await call('real_estate_crm_customs.owner_workflow.submit_owner_action', {
+          lead, payload: { action_name: action.name, unit_data, pricing_method: data.pricing_method },
+          expected_modified: action.modified, client_request_id,
+        })
+      } else {
+        await call('real_estate_crm_customs.owner_workflow.create_owner_unit', {
+          lead, unit_data, pricing_method: data.pricing_method, client_request_id,
+        })
+      }
+    },
   })
-  if (!values) return
-  // The server independently controls the Owner link, inventory source,
-  // listing state, financial projections and audit fields.
-  const forbidden = new Set([
-    'owner_lead', 'inventory_type', 'status', 'sku', 'listing_status',
-    'listing_status_reason', 'total_price_net', 'total_gross', 'property_tax',
-    'commission', 'over_net', 'down_payment', 'master_compound', 'destination',
-    'developer', 'unit_type', 'delivery_status', 'created_by',
-  ])
-  const unitData = Object.fromEntries(
-    Object.entries(values).filter(([fieldname, value]) =>
-      !forbidden.has(fieldname) && value !== undefined,
-    ),
-  )
-  try {
-    await call('real_estate_crm_customs.owner_workflow.create_owner_unit', {
-      lead: props.leadId,
-      unit_data: unitData,
-      pricing_method: values.pricing_method || 'Owner Price',
-    })
-    reloadActionWeb()
-    toast.success(__('Owner Unit added. Continue the pricing and document actions before listing it to buyers.'))
-  } catch (err) {
-    toast.error(
-      err.messages?.[0] || err.message || __('Error creating Owner Unit'),
-    )
-  }
+  if (values) { reloadActionWeb(); toast.success(__('Unit saved. Open the Unit to add inventory evidence and review the missing items.')) }
 }
 
 async function assignPropertyUnitToOwner() {

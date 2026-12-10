@@ -67,7 +67,7 @@ yarn test:run      # single run
 yarn test          # watch mode
 ```
 
-- **159 tests in 11 files** (28 Oct 2026) — all must pass before committing
+- Run the full suite before release; actual December counts/results are in backend [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md). Do not reuse October totals.
 - Location: `frontend/tests/unit/`
 - Mostly pure utility tests; `autocompleteFormSafety.test.js` mounts components (Vue plugin enabled in Vitest)
 - Add tests in `tests/unit/` when adding pure logic to `src/utils/`
@@ -112,9 +112,11 @@ This fork is the **portal UI** of a real-estate CRM. The business rules, data mo
 - `AGENTS.md`: invariants, workflow model, incident log and safe-change procedures (AI-agent knowledge base).
 - `docs/TECHNICAL_GUIDE.md`: the full human-readable technical guide, with diagrams.
 
-Snapshot: 29 Oct 2026 Owner Lead / Unit listing workflow release. The backend and this fork must be deployed together (custom app first).
+Snapshot: December implementation, reviewed 10 December 2026, backend `main` and portal `develop`. Deploy/migrate custom app before the portal. Implementation does not claim a completed deployment.
 
-**10 December proposal, not implemented:** read the [portal form handoff](docs/real-estate-december-intake.md) and [canonical backend design](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/README.md) before changing Buyer requirements or Owner/Unit forms. Buyer multi-select means several acceptable criteria as well as a picker for several candidate Units; a physical Unit has only one type and location. Keep the current Owner locked in intake. Do not equate a saved Unit, an internally Listed Unit and a website publication, or turn a suggestion into an offer. Update both agent guides, the technical guide and relevant diagrams/tests in the same release as runtime changes.
+Read the [portal handoff](docs/real-estate-december-intake.md), [backend contract](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/README.md), [Smart Match](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/SMART_MATCH.md) and [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md). Buyer alternatives are linked child rows, not arrays in scalar Links. A physical Unit has one type/location. Fast Selling is Unit-only; Investor is Buyer-only.
+
+Owner intake fixes current Owner and Resale source; assigned Owner cannot be changed/cleared by ordinary updates. Both price paths may save unpriced. Owner Price waits on **Price Decision — Collect Owner Price** when figures are absent. Owner approval, live commercial readiness and optional private packet completeness are separate. Primary/historical stock also passes commercial readiness. Missing packet layout/sheet/photo and Unknown installments do not block otherwise valid internal matching. No public property website, feed or publishing work is included. Suggestions remain candidates reviewed through Match Requested Unit and final atomic submit; they do not create offers/Interests automatically.
 
 ### Rules that bind this UI
 
@@ -124,7 +126,7 @@ Snapshot: 29 Oct 2026 Owner Lead / Unit listing workflow release. The backend an
 4. **Buyer actions use one popup with one atomic submit**: `LeadUnifiedActionDialog.vue` → `submit_lead_action_bundle`. Fields appear step by step. All requirement fields must be fillable **before** a Next Action is chosen. Next Action is validated only at final submit. Notes are optional.
 5. **Every non-submit `<button>` inside a `<form>` must have `type="button"`.** A missing type caused the "cannot fill requirement until Next Action is chosen" bug (`components/frappe-ui/Autocomplete.vue`, tests in `tests/unit/autocompleteFormSafety.test.js`).
 6. **Interests are created only inside the action cycle.** There is no direct "Add Interest" button elsewhere.
-7. **Owners own Units; Buyers link Units only through Interests.** `OwnerListingWorkflow.vue` is a separate Owner panel; never force its actions into the Buyer Interest popup. Add Property opens the full Unit section layout and calls `owner_workflow.create_owner_unit`. Owner Unit actions call `submit_owner_action`; the server is the evidence and Buyer-visibility authority. Ownership proof, Owner ID, signed listing agreement and signed Buyer contract Attach fields must upload with `private: true` (`AttachControl.vue`); do not make legal evidence public.
+7. **Owners own Units; Buyers link Units only through Interests.** `OwnerListingWorkflow.vue` is a separate Owner panel; never force its actions into the Buyer Interest popup. Add Property opens the full Unit section layout and calls `owner_workflow.create_owner_unit`. Owner Unit actions call `submit_owner_action`; the server is the evidence and Buyer-visibility authority. Ownership proof, Owner ID, signed listing agreement and signed Buyer contract upload privately. Optional Unit layout/payment sheet/photo also stay private and Unit/field-bound; preserve File association in upload controls. Owner legal and packet evidence cannot be aliases.
 8. **Phone fields** use `components/Controls/PhoneInput.vue` (country selector with flags, `libphonenumber-js`), which stores the Desk format `+CC-NUMBER`.
 9. Use **Yarn** with the existing lockfile. Do not commit pnpm or npm artifacts. Restore `frontend/auto-imports.d.ts` and `frontend/components.d.ts` if a build only regenerated them.
 
@@ -134,15 +136,23 @@ Snapshot: 29 Oct 2026 Owner Lead / Unit listing workflow release. The backend an
 |---|---|
 | `pages/Lead.vue` | Lead page (Buyer and Owner variants), Owner workflow resource/action dialogs, flags/actions card, Properties tab, full Add Property intake and requirement dialogs. |
 | `components/OwnerListingWorkflow.vue` | Owner-only guided panel: calls, Unit cards, pricing/documents/availability actions and Buyer counters. |
-| `components/LeadUnifiedActionDialog.vue` | The single Buyer action popup: results, requirements (Deal Type, Destination, Unit Category → Unit Type, budgets), Smart Match, meetings, closing, Next Action. |
+| `components/LeadUnifiedActionDialog.vue` | The single Buyer action popup: results, requirements (Category Buy/Rent, linked type/place alternatives, beds/Nanny, budgets and International details), Smart Match, meetings, closing, Next Action. |
 | `components/Modals/UnitSelectionDialog.vue` | Smart Match picker with dependent filters, scores, reasons and gaps, multi-select. |
 | `components/LeadInterestWorkboard.vue` | One row per Interest with its legal row actions. |
 | `components/LeadActionWeb.vue`, `LeadSmartEvents.vue`, `LeadProgressGraph.vue`, `LeadInterestGroups.vue` | Current action, prioritised events, ideal-versus-actual graph, grouped Interests. |
 | `pages/RealEstateList.vue`, `pages/RealEstateForm.vue` | Generic list/form pages for the 7 masters; dependent filters, Compound Phases, manager Return to Market and Unit View/Buyer insight cards. `RealEstateForm.vue` must call `owner_workflow.log_unit_view` once per opened Unit because `frappe.client.get` does not write View Log. |
+| `components/BuyerRequirementCriteria.vue`, `components/Modals/BuyerRequirementEditDialog.vue` | Shared linked alternatives in discovery, Requested edit and picker. |
+| `components/BuyerUnitSuggestions.vue` | Authorized internal suggestions with reasons/gaps and guided review. |
+| `utils/buyerCriteria.js` | Choice normalization, branch-preserving add/remove, explicit clears, summaries and suggestion review action. |
+| `utils/unitIntake.js` | Owner payload allowlist, locks, layout transformation, project synchronization and commercial reason labels. |
 | `utils/realEstate.js` | `REAL_ESTATE_ENTITIES` (routes, columns, summary fields), dependent filter rules, Data Import doctype map. |
 | `utils/interestWorkflow.js` | Requirement snapshot, payload builders, Deal Type / Unit Category / rent budget helpers. |
 | `utils/leadRole.js` | Buyer and Owner roles and routes (`/buyers`, `/owners`; `/sellers` redirects). |
 | `router.js`, `components/Layouts/AppSidebar.vue`, `components/Mobile/MobileSidebar.vue` | Routes and sidebar entries for Buyers, Owners and the masters. |
+
+### Owner recovery and v16 compatibility
+
+Add Property requires an Interested Owner and routes direct/current-open Add Property through one atomic service; another open Lead action blocks intake. Availability Verification offers Review Documents → Documents Pending for legal evidence rebinding/renewal. Still Available checks current evidence before renewal. Preserve backend timestamp synchronization around nested Owner rollups. Portal `crm/install.py` adds only missing Email Template fields because v16 already owns `reference_doctype`. The shared release record holds actual real-site outcomes.
 
 ### Adding a real-estate master page
 Add an entry to `REAL_ESTATE_ENTITIES` in `utils/realEstate.js`, add sidebar entries (desktop and mobile), make sure the Data Import map includes it, add the DocType to the backend master lists, and update `tests/unit/realEstateConfig.test.js`.

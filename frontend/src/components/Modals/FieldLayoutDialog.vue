@@ -70,6 +70,7 @@ const props = defineProps({
   onSubmit: { type: Function, default: null },
   onCancel: { type: Function, default: null },
   onChange: { type: Function, default: null },
+  transformTabs: { type: Function, default: null },
   submitLabel: { type: String, default: 'Submit' },
   cancelLabel: { type: String, default: null },
 })
@@ -194,6 +195,7 @@ const resolvedTabs = computed(() => {
   let tabs = props.tabs || (fields ? wrapFieldsInTab(fields) : null)
   if (!tabs) tabs = fetchedTabs.value
   if (!tabs) return null
+  if (props.transformTabs) tabs = props.transformTabs(tabs, localDoc)
   return applyRequiredFlags(tabs, props.required)
 })
 

@@ -23,9 +23,11 @@ When completing a feature or fixing a meaningful bug:
 
 ## Test requirement
 
-Run `cd frontend && yarn test:run` after any change to `src/utils/`. All 118 tests
-must pass before committing. If adding new pure logic to `src/utils/`, add unit tests
-alongside it.
+Run `cd frontend && yarn test:run` after any change to `src/utils/`; the full suite
+must pass before release. Add unit tests alongside new pure logic. Actual December
+counts and results belong in backend [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md),
+not the historical scripting-only baseline. The [December handoff](../docs/real-estate-december-intake.md)
+owns real-estate screens; the platform plan below remains a separate workstream.
 
 ## Pre-commit hooks
 

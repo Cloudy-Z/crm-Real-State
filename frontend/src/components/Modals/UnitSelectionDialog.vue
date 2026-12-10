@@ -67,169 +67,83 @@
         </div>
 
         <div class="rounded-lg bg-surface-gray-1 p-3">
-          <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <label
-              class="flex flex-col gap-1 text-xs font-medium text-ink-gray-6 xl:col-span-2"
-            >
-              {{ __('Search') }}
-              <input
-                v-model="filters.search"
+          <BuyerRequirementCriteria
+            :model-value="draft"
+            :finishing-types="filterOptions.finishingTypes"
+            @update:model-value="applyCriteria"
+          />
+          <div class="mt-4 grid gap-3 md:grid-cols-2">
+            <label class="picker-label"
+              >{{ __('Search')
+              }}<input
+                v-model="search"
                 type="search"
-                :placeholder="__('Project, developer, unit type or reference')"
-                class="h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-outline-gray-4 focus:outline-none"
-                @keyup.enter="fetchUnits"
-              />
-            </label>
-            <LinkControl
-              v-model="filters.destination"
-              doctype="Real Estate Destination"
-              :label="__('Destination')"
-              :placeholder="__('Select a destination')"
-            />
+                class="picker-input"
+                @keyup.enter.prevent="fetchUnits()"
+            /></label>
             <label
-              class="flex flex-col gap-1 text-xs font-medium text-ink-gray-6"
-            >
-              {{ __('Inventory Search Scope') }}
-              <select
-                v-model="localScope"
+              v-if="draft.interestCategory !== 'International'"
+              class="picker-label"
+              >{{ __('Smart Match Scope (domestic only)')
+              }}<select
+                v-model="draft.inventorySearchScope"
                 :disabled="isRent"
-                class="h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-outline-gray-4 focus:outline-none disabled:bg-surface-gray-2"
+                class="picker-input"
               >
-                <option v-for="scope in searchScopes" :key="scope" :value="scope">
+                <option
+                  v-for="scope in searchScopes"
+                  :key="scope"
+                  :value="scope"
+                >
                   {{ __(scope) }}
                 </option>
-              </select>
-            </label>
-            <label
-              class="flex flex-col gap-1 text-xs font-medium text-ink-gray-6"
+              </select></label
             >
-              {{ __('Deal Type') }}
-              <select
-                v-model="filters.dealType"
-                :disabled="!canRent"
-                class="h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-outline-gray-4 focus:outline-none disabled:bg-surface-gray-2"
-              >
-                <option v-for="deal in dealTypes" :key="deal" :value="deal">
-                  {{ __(deal) }}
-                </option>
-              </select>
-            </label>
-            <label
-              class="flex flex-col gap-1 text-xs font-medium text-ink-gray-6"
-            >
-              {{ __('Unit Category') }}
-              <select
-                v-model="filters.unitCategory"
-                class="h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-outline-gray-4 focus:outline-none"
-              >
-                <option value="">{{ __('All Categories') }}</option>
-                <option
-                  v-for="category in filterOptions.unitCategories"
-                  :key="category"
-                  :value="category"
+            <template v-if="draft.interestCategory === 'International'">
+              <label class="picker-label"
+                >{{ __('International Category')
+                }}<select
+                  v-model="draft.internationalType"
+                  class="picker-input"
                 >
-                  {{ __(category) }}
-                </option>
-              </select>
-            </label>
-            <label
-              class="flex flex-col gap-1 text-xs font-medium text-ink-gray-6"
-            >
-              {{ __('Unit Type') }}
-              <select
-                v-model="filters.unitType"
-                class="h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-outline-gray-4 focus:outline-none"
+                  <option value="Real Estate">{{ __('Real Estate') }}</option>
+                  <option value="Stocks">{{ __('Stocks') }}</option>
+                  <option value="Charity Work">{{ __('Charity Work') }}</option>
+                </select></label
               >
-                <option value="">{{ __('All Types') }}</option>
-                <option
-                  v-for="type in unitTypeChoices"
-                  :key="type"
-                  :value="type"
-                >
-                  {{ __(type) }}
-                </option>
-              </select>
-            </label>
-            <LinkControl
-              v-model="filters.developer"
-              doctype="Property Developer"
-              :label="__('Developer')"
-              :placeholder="__('Select a developer')"
-            />
-            <LinkControl
-              v-model="filters.project"
-              doctype="Real Estate Project"
-              :label="__('Compound')"
-              :placeholder="__('Select a compound')"
-              :filters="compoundLinkFilters"
-            />
-            <label
-              class="flex flex-col gap-1 text-xs font-medium text-ink-gray-6"
-            >
-              {{ __('Finishing') }}
-              <select
-                v-model="filters.finishingType"
-                class="h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-outline-gray-4 focus:outline-none"
-              >
-                <option value="">{{ __('All Finishing Types') }}</option>
-                <option
-                  v-for="type in filterOptions.finishingTypes"
-                  :key="type"
-                  :value="type"
-                >
-                  {{ __(type) }}
-                </option>
-              </select>
-            </label>
+              <LinkControl
+                v-model="draft.internationalCountry"
+                doctype="Country"
+                :label="__('Country (required)')"
+              />
+            </template>
             <CurrencyBudgetInput
               v-if="isRent"
-              v-model="filters.rentBudget"
+              v-model="draft.rentBudget"
               :label="__('Maximum Monthly Rent')"
               :currency="activeCurrency"
-              :hint="__('Rent per month. Daily rents are compared as 30 days.')"
             />
             <template v-else>
               <CurrencyBudgetInput
-                v-model="filters.minPrice"
-                :label="__('Minimum Total Price')"
-                :currency="activeCurrency"
-                :hint="__('Optional minimum complete purchase price.')"
-              />
-              <CurrencyBudgetInput
-                v-model="filters.maxPrice"
+                v-model="draft.buyerBudget"
                 :label="__('Maximum Total Budget')"
                 :currency="activeCurrency"
-                :hint="__('Maximum complete purchase budget.')"
               />
               <CurrencyBudgetInput
-                v-model="filters.downPaymentBudget"
+                v-model="draft.downPaymentBudget"
                 :label="__('Maximum Down Payment')"
                 :currency="activeCurrency"
-                :hint="__('Optional maximum upfront payment.')"
               />
               <CurrencyBudgetInput
-                v-model="filters.monthlyInstallmentBudget"
+                v-model="draft.monthlyInstallmentBudget"
                 :label="__('Maximum Monthly Installment')"
                 :currency="activeCurrency"
-                :hint="__('Optional — per month.')"
               />
             </template>
-            <label
-              class="flex flex-col gap-1 text-xs font-medium text-ink-gray-6"
-            >
-              {{ __('Preferred Delivery Date') }}
-              <input
-                v-model="filters.deliveryDate"
-                type="date"
-                class="h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-outline-gray-4 focus:outline-none"
-                @change="fetchUnits"
-              />
-            </label>
             <LinkControl
-              v-model="filters.budgetCurrency"
+              v-model="draft.budgetCurrency"
               doctype="Currency"
               :label="__('Budget Currency')"
-              :placeholder="currency || __('Set currency')"
             />
           </div>
 
@@ -258,11 +172,13 @@
             </div>
             <div class="flex gap-2">
               <Button
-                :label="__('Reset to Lead Requirements')"
+                type="button"
+                :label="__('Reset to Pending Requirements')"
                 variant="subtle"
                 @click="resetToLeadProfile"
               />
               <Button
+                type="button"
                 :label="__('Update Matches')"
                 variant="solid"
                 :loading="loading"
@@ -405,6 +321,7 @@
               </span>
               <div class="flex items-center gap-2">
                 <Button
+                  type="button"
                   :label="__('Open Unit')"
                   variant="ghosted"
                   @click.stop="openUnit(unit)"
@@ -434,11 +351,13 @@
           </div>
           <div class="flex gap-2">
             <Button
+              type="button"
               :label="__('Cancel')"
               variant="subtle"
               @click="closeDialog"
             />
             <Button
+              type="button"
               :label="
                 selectionMode === 'single'
                   ? __('Use Selected Property')
@@ -457,23 +376,32 @@
 </template>
 
 <script setup>
+import BuyerRequirementCriteria from '@/components/BuyerRequirementCriteria.vue'
 import CurrencyBudgetInput from '@/components/Controls/CurrencyBudgetInput.vue'
 import LinkControl from '@/components/Controls/Link.vue'
 import {
-  DEAL_BUY,
-  DEAL_RENT,
-  DEAL_TYPES,
   INVENTORY_SEARCH_SCOPES,
-  canRentCategory,
-  compoundFilters,
-  compoundIsCompatible,
+  buildInterestCriteriaPayload,
   formatCurrencyAmount,
-  normalizeDealType,
+  requestSnapshot,
   scopeForCategory,
   selectedUnitIsCompatible,
-  unitTypesForCategory,
 } from '@/utils/interestWorkflow'
-import { computed, defineComponent, h, reactive, ref, watch } from 'vue'
+import {
+  buyerInventoryLabel,
+  choiceLabels,
+  linkedCriteriaPayload,
+  normalizeMinBeds,
+} from '@/utils/buyerCriteria'
+import {
+  computed,
+  defineComponent,
+  h,
+  onBeforeUnmount,
+  reactive,
+  ref,
+  watch,
+} from 'vue'
 import { Button, Dialog, call, toast } from 'frappe-ui'
 import { useRouter } from 'vue-router'
 
@@ -482,25 +410,18 @@ const UnitFact = defineComponent({
     label: { type: String, required: true },
     value: { type: [String, Number], default: null },
   },
-  setup(props) {
-    return () =>
-      h('div', { class: 'min-w-0' }, [
-        h('p', { class: 'text-xs text-ink-gray-5' }, props.label),
-        h(
-          'p',
-          { class: 'mt-0.5 truncate font-medium text-ink-gray-8' },
-          props.value === null ||
-            props.value === undefined ||
-            props.value === ''
-            ? '—'
-            : String(props.value),
-        ),
-      ])
-  },
+  setup: (props) => () =>
+    h('div', { class: 'min-w-0' }, [
+      h('p', { class: 'text-xs text-ink-gray-5' }, props.label),
+      h(
+        'p',
+        { class: 'mt-0.5 truncate font-medium text-ink-gray-8' },
+        props.value === null || props.value === undefined || props.value === ''
+          ? '—'
+          : String(props.value),
+      ),
+    ]),
 })
-
-const router = useRouter()
-
 const props = defineProps({
   leadId: { type: String, required: true },
   interestId: { type: String, default: '' },
@@ -508,34 +429,29 @@ const props = defineProps({
   inventorySearchScope: { type: String, default: 'Both' },
   includeUnit: { type: String, default: '' },
   initialCriteria: { type: Object, default: () => ({}) },
+  pendingDraft: { type: Object, default: null },
   selectionMode: {
     type: String,
     default: 'single',
     validator: (value) => ['single', 'multiple'].includes(value),
   },
 })
-
-const emit = defineEmits(['selected', 'cancelled'])
+const emit = defineEmits(['selected', 'cancelled', 'criteria-change'])
 const show = defineModel({ type: Boolean, default: false })
+const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
 const units = ref([])
 const selectedUnits = ref([])
 const selectedRecords = ref(new Map())
-const localCategory = ref(props.interestCategory)
-const localScope = ref(scopeForCategory(props.interestCategory, props.inventorySearchScope))
-const selectionCommitted = ref(false)
 const matchProfile = ref({})
 const smartMatchActive = ref(false)
 const strictFilters = ref(false)
 const currency = ref('')
-const availableCompounds = ref([])
-const searchScopes = INVENTORY_SEARCH_SCOPES
-const dealTypes = DEAL_TYPES
+const search = ref('')
+const committed = ref(false)
+const draft = reactive({ typeChoices: [], placeChoices: [] })
 const filterOptions = reactive({
-  unitCategories: [],
-  unitTypeCategories: {},
-  unitTypes: ['Villa', 'Chalet', 'Apartment', 'Duplex', 'Penthouse'],
   finishingTypes: [
     'Core & Shell',
     'Semi-Finished',
@@ -543,440 +459,203 @@ const filterOptions = reactive({
     'Ultra Super Lux',
   ],
 })
-const filters = reactive({
-  search: '',
-  destination: '',
-  project: '',
-  developer: '',
-  dealType: DEAL_BUY,
-  unitCategory: '',
-  unitType: '',
-  finishingType: '',
-  minPrice: '',
-  maxPrice: '',
-  rentBudget: '',
-  downPaymentBudget: '',
-  monthlyInstallmentBudget: '',
-  deliveryDate: '',
-  budgetCurrency: '',
-})
-
-let compoundRequest = 0
-let matchRequest = 0
-
-const activeCurrency = computed(() => filters.budgetCurrency || currency.value)
-const canRent = computed(() => canRentCategory(localCategory.value))
-const isRent = computed(
-  () => normalizeDealType(filters.dealType, localCategory.value) === DEAL_RENT,
-)
-// Unit Category narrows the Unit Type choices to that category.
-const unitTypeChoices = computed(() =>
-  unitTypesForCategory(
-    filterOptions.unitTypes,
-    filterOptions.unitTypeCategories,
-    filters.unitCategory,
-  ),
-)
-const compoundLinkFilters = computed(() =>
-  compoundFilters(filters.destination, filters.developer),
-)
-
+const searchScopes = INVENTORY_SEARCH_SCOPES
+const localCategory = computed(() => buyerInventoryLabel(draft))
+const isRent = computed(() => draft.dealType === 'Rent')
+const activeCurrency = computed(() => draft.budgetCurrency || currency.value)
 const categoryHint = computed(() =>
   isRent.value
-    ? __('Showing owner-listed resale units listed for rent only.')
-    : localScope.value === 'Both'
-    ? __('Showing eligible Resale and Primary inventory. Each selected Unit keeps its actual category.')
-    : localScope.value === 'Resale'
-    ? __('Showing owner-listed resale inventory only.')
-    : __('Showing open developer inventory without an owner only.'),
+    ? __('Rent searches eligible Resale rental inventory only.')
+    : draft.interestCategory === 'International'
+      ? __('International Real Estate requires verified country and geography.')
+      : __(
+          'Both searches domestic Resale and Primary only. Each Unit keeps its actual origin.',
+        ),
 )
-
 const matchCriteria = computed(() => {
-  const profile = matchProfile.value || {}
+  const labels = choiceLabels(draft)
   return [
-    {
-      label: __('Destination'),
-      value: profile.destination || profile.location,
-    },
-    { label: __('Compound'), value: profile.project },
-    { label: __('Developer'), value: profile.developer },
-    {
-      label: __('Deal Type'),
-      value: profile.deal_type === DEAL_RENT ? __('Rent') : null,
-    },
-    { label: __('Unit Category'), value: profile.unit_category },
-    { label: __('Unit Type'), value: profile.unit_type },
-    { label: __('Finishing'), value: profile.finishing_type },
-    {
-      label: __('Minimum Price'),
-      value: profile.budget_min
-        ? formatPrice(profile.budget_min, profile.budget_currency)
-        : null,
-    },
-    {
-      label:
-        profile.deal_type === DEAL_RENT
-          ? __('Maximum Monthly Rent')
-          : __('Maximum Budget'),
-      value: profile.budget
-        ? formatPrice(profile.budget, profile.budget_currency)
-        : null,
-    },
-  ].filter((criterion) => criterion.value !== null && criterion.value !== '')
+    { label: __('Types'), value: labels.types },
+    { label: __('Places'), value: labels.places },
+    { label: __('Category'), value: draft.dealType },
+    { label: __('Minimum Beds'), value: draft.minBeds },
+    { label: __('Nanny'), value: draft.nanny },
+  ].filter(
+    (item) =>
+      item.value !== '' && item.value !== null && item.value !== undefined,
+  )
 })
-
+let matchRequest = 0
+let optionRequest = 0
+let initializing = false
+function applyCriteria(value) {
+  Object.assign(draft, value)
+}
+function applySource(source = {}) {
+  const snapshot = requestSnapshot(source)
+  Object.assign(draft, snapshot, {
+    interestCategory:
+      source.interestCategory ||
+      source.interest_category ||
+      props.interestCategory,
+    internationalType:
+      source.internationalType || source.international_type || '',
+    internationalCountry:
+      source.internationalCountry || source.international_country || '',
+  })
+  // Pending dialog values use camelCase. Preserve explicitly empty arrays and
+  // zero Currency values rather than merging them with a saved profile.
+  for (const key of Object.keys(snapshot))
+    if (Object.prototype.hasOwnProperty.call(source, key))
+      draft[key] = source[key]
+  if (draft.interestCategory === 'Brokerage Request')
+    draft.interestCategory = 'Resale'
+  draft.inventorySearchScope = scopeForCategory(
+    draft.interestCategory,
+    draft.inventorySearchScope || props.inventorySearchScope,
+    draft.dealType,
+  )
+}
 function isSelected(unit) {
   return selectedUnits.value.includes(unit.name)
 }
-
 function toggleUnit(unit) {
   selectedRecords.value.set(unit.name, unit)
   if (props.selectionMode === 'single') {
     selectedUnits.value = [unit.name]
     return
   }
-  const index = selectedUnits.value.indexOf(unit.name)
-  if (index >= 0) selectedUnits.value.splice(index, 1)
-  else selectedUnits.value.push(unit.name)
+  selectedUnits.value = isSelected(unit)
+    ? selectedUnits.value.filter((name) => name !== unit.name)
+    : [...selectedUnits.value, unit.name]
 }
-
 function openUnit(unit) {
   const href = router.resolve({
     name: 'Real Estate Unit',
     params: { recordId: unit.name },
   }).href
-  window.addEventListener('focus', fetchUnits, { once: true })
   window.open(href, '_blank', 'noopener')
 }
-
 function formatPrice(value, valueCurrency = activeCurrency.value) {
-  if (value === null || value === undefined || value === '') return '—'
   return formatCurrencyAmount(value, valueCurrency)
 }
-
 function displayFloor(value) {
-  if (value === null || value === undefined || value === '') return '—'
-  return String(value)
+  return value ?? '—'
 }
-
 function matchScoreClass(score) {
   if (score >= 85) return 'bg-surface-green-2 text-ink-green-3'
   if (score >= 65) return 'bg-surface-blue-2 text-ink-blue-3'
   if (score >= 40) return 'bg-surface-amber-1 text-ink-amber-3'
   return 'bg-surface-gray-2 text-ink-gray-7'
 }
-
 function unitComparisons(unit) {
   const affordability = unit.affordability || {}
-  const comparison = (key, label, unknown = __('Comparison unavailable')) => {
-    const value = affordability[key] || unknown
-    return {
-      key,
-      label,
-      value,
-      className:
-        value === 'Within budget' || value === 'Within deadline'
-          ? 'bg-surface-green-1 text-ink-green-3'
-          : value === 'Over budget' || value === 'Later than requested'
-            ? 'bg-surface-amber-1 text-ink-amber-3'
-            : 'bg-surface-gray-2 text-ink-gray-7',
-    }
-  }
   return [
-    comparison('total_budget', __('Total')),
-    comparison('down_payment', __('Upfront'), __('Unknown financing')),
-    comparison(
-      'monthly_installment',
-      __('Monthly'),
-      __('Unknown financing'),
-    ),
-    comparison('delivery', __('Delivery')),
-  ]
+    ['total_budget', __('Total')],
+    ['down_payment', __('Upfront')],
+    ['monthly_installment', __('Monthly')],
+    ['delivery', __('Delivery')],
+  ].map(([key, label]) => ({
+    key,
+    label,
+    value: affordability[key] || __('Comparison unavailable'),
+    className: ['Within budget', 'Within deadline'].includes(affordability[key])
+      ? 'bg-surface-green-1 text-ink-green-3'
+      : 'bg-surface-gray-2 text-ink-gray-7',
+  }))
 }
-
-function selectedUnitRecords() {
-  return selectedUnits.value
-    .map((name) => selectedRecords.value.get(name))
-    .filter(Boolean)
-}
-
-function clearIncompatibleSelectedUnits() {
-  const criteria = {
-    preferredDestination: filters.destination,
-    preferredProject: filters.project,
-    preferredDeveloper: filters.developer,
-    inventorySearchScope: localScope.value,
-  }
-  const rejected = new Set(
-    selectedUnitRecords()
-      .filter((unit) => !selectedUnitIsCompatible(unit, criteria))
-      .map((unit) => unit.name),
-  )
-  if (!rejected.size) return
-  selectedUnits.value = selectedUnits.value.filter((name) => !rejected.has(name))
-  const retained = new Map()
-  selectedRecords.value.forEach((unit, name) => {
-    if (!rejected.has(name)) retained.set(name, unit)
-  })
-  selectedRecords.value = retained
-}
-
-function compoundValue(compound) {
-  return compound?.name || compound?.project_name || ''
-}
-
-function matchingCompound(project) {
-  return availableCompounds.value.find(
-    (compound) => compoundValue(compound) === project,
-  )
-}
-
-function clearFilterValues() {
-  Object.assign(filters, {
-    search: '',
-    destination: '',
-    project: '',
-    developer: '',
-    dealType: normalizeDealType(
-      props.initialCriteria?.deal_type,
-      localCategory.value,
-    ),
-    unitCategory: '',
-    unitType: '',
-    finishingType: '',
-    minPrice: '',
-    maxPrice: '',
-    rentBudget: '',
-    downPaymentBudget: '',
-    monthlyInstallmentBudget: '',
-    deliveryDate: '',
-    budgetCurrency: '',
+function clearIncompatibleSelections() {
+  selectedUnits.value = selectedUnits.value.filter((name) => {
+    const record = selectedRecords.value.get(name)
+    return !record || selectedUnitIsCompatible(record, draft)
   })
 }
-
-function applyProfileToFilters(profile) {
-  filters.destination = profile.destination || ''
-  filters.project = profile.project || ''
-  filters.developer = profile.developer || ''
-  if (profile.deal_type)
-    filters.dealType = normalizeDealType(profile.deal_type, localCategory.value)
-  filters.unitCategory = profile.unit_category || ''
-  filters.unitType = profile.unit_type || ''
-  filters.finishingType = profile.finishing_type || ''
-  if (filters.dealType === DEAL_RENT) {
-    filters.rentBudget = profile.rent_budget ?? profile.budget ?? ''
-    filters.minPrice = ''
-    filters.maxPrice = ''
-  } else {
-    filters.minPrice = profile.budget_min || ''
-    filters.maxPrice = profile.budget || ''
-  }
-  filters.downPaymentBudget = profile.down_payment_budget ?? ''
-  filters.monthlyInstallmentBudget = profile.monthly_installment_budget ?? ''
-  filters.deliveryDate = profile.delivery_date || ''
-  filters.budgetCurrency = profile.budget_currency || currency.value || ''
-}
-
-function applyInitialCriteria() {
-  const criteria = props.initialCriteria || {}
-  filters.destination =
-    criteria.requested_destination ||
-    criteria.preferred_destination ||
-    criteria.destination ||
-    ''
-  filters.project =
-    criteria.requested_project || criteria.preferred_compound || criteria.project || ''
-  filters.developer =
-    criteria.requested_developer ||
-    criteria.preferred_developer ||
-    criteria.developer ||
-    ''
-  filters.dealType = normalizeDealType(criteria.deal_type, localCategory.value)
-  filters.unitCategory =
-    criteria.requested_unit_category ||
-    criteria.preferred_unit_category ||
-    criteria.unit_category ||
-    ''
-  filters.unitType =
-    criteria.requested_unit_type || criteria.preferred_unit_type || criteria.unit_type || ''
-  filters.rentBudget =
-    criteria.requested_rent_budget ?? criteria.rent_budget ?? ''
-  filters.finishingType =
-    criteria.requested_finishing_type ||
-    criteria.preferred_finishing_type ||
-    criteria.finishing_type ||
-    ''
-  filters.minPrice = criteria.minimum_budget || criteria.min_price || ''
-  filters.maxPrice =
-    criteria.requested_budget ?? criteria.buyer_budget ?? criteria.max_price ?? ''
-  filters.downPaymentBudget =
-    criteria.requested_down_payment_budget ?? criteria.down_payment_budget ?? ''
-  filters.monthlyInstallmentBudget =
-    criteria.requested_monthly_installment_budget ??
-    criteria.monthly_installment_budget ??
-    ''
-  filters.deliveryDate =
-    criteria.requested_delivery_date ||
-    criteria.preferred_delivery_date ||
-    criteria.delivery_date ||
-    ''
-  filters.budgetCurrency = criteria.budget_currency || ''
-  localScope.value = scopeForCategory(
-    props.interestCategory,
-    criteria.inventory_search_scope || props.inventorySearchScope,
-    filters.dealType,
-  )
-}
-
 async function fetchFilterOptions() {
+  const request = ++optionRequest
   try {
     const result = await call(
       'real_estate_crm_customs.api.get_property_match_filter_options',
       {
-        interest_category: localCategory.value,
-        inventory_search_scope: localScope.value,
-        deal_type: normalizeDealType(filters.dealType, localCategory.value),
+        interest_category: draft.interestCategory,
+        inventory_search_scope: draft.inventorySearchScope,
+        deal_type: draft.dealType,
       },
     )
-    if (result?.unit_types?.length) filterOptions.unitTypes = result.unit_types
-    filterOptions.unitCategories = result?.unit_categories || []
-    filterOptions.unitTypeCategories = result?.unit_type_categories || {}
+    if (request !== optionRequest || !show.value) return
     if (result?.finishing_types?.length)
       filterOptions.finishingTypes = result.finishing_types
     if (result?.currency) currency.value = result.currency
   } catch {
-    // Static schema options remain available if inventory-backed options fail.
+    /* Linked master options are loaded separately by the editor. */
   }
 }
-
-async function resetToLeadProfile() {
-  clearFilterValues()
-  strictFilters.value = false
-  await fetchUnits({ hydrateProfile: true })
-}
-
-async function loadCompounds() {
-  const request = ++compoundRequest
-  if (!filters.destination) {
-    availableCompounds.value = []
-    if (filters.project) filters.project = ''
-    clearIncompatibleSelectedUnits()
-    return
-  }
-  try {
-    const result = await call(
-      'real_estate_crm_customs.api.get_requirement_compounds',
-      {
-        destination: filters.destination,
-        developer: filters.developer || null,
-      },
-    )
-    if (request !== compoundRequest) return
-    availableCompounds.value = result?.compounds || []
-    const currentCompound = matchingCompound(filters.project)
-    if (
-      filters.project &&
-      (!currentCompound ||
-        !compoundIsCompatible(
-          currentCompound,
-          filters.destination,
-          filters.developer,
-        ))
-    ) {
-      filters.project = ''
-    }
-    // Auto-fill only after both parent requirements identify one eligible
-    // compound; developer always remains the compound's actual value.
-    if (
-      !filters.project &&
-      filters.destination &&
-      filters.developer &&
-      availableCompounds.value.length === 1
-    ) {
-      filters.project = compoundValue(availableCompounds.value[0])
-    }
-    clearIncompatibleSelectedUnits()
-  } catch {
-    if (request === compoundRequest) availableCompounds.value = []
-  }
-}
-
-async function resolveSelectedCompound(project) {
-  if (!project || !filters.destination) return
-  let compound = matchingCompound(project)
-  if (!compound) {
-    const request = ++compoundRequest
-    try {
-      const result = await call(
-        'real_estate_crm_customs.api.get_requirement_compounds',
-        { destination: filters.destination, developer: null },
-      )
-      if (request !== compoundRequest || filters.project !== project) return
-      availableCompounds.value = result?.compounds || []
-      compound = matchingCompound(project)
-    } catch {
-      return
-    }
-  }
-  if (!compound || !compoundIsCompatible(compound, filters.destination, '')) {
-    if (filters.project === project) filters.project = ''
-    return
-  }
-  // Link options can be stale; the compound response is authoritative.
-  filters.developer = compound.developer || ''
-}
-
 async function fetchUnits({ hydrateProfile = false } = {}) {
+  if (
+    draft.interestCategory === 'International' &&
+    draft.internationalType !== 'Real Estate'
+  ) {
+    units.value = []
+    return
+  }
+  if (
+    draft.minBeds !== '' &&
+    draft.minBeds !== undefined &&
+    normalizeMinBeds(draft.minBeds) === null
+  ) {
+    toast.error(__('Minimum beds must be a whole number, zero or greater.'))
+    return
+  }
   const request = ++matchRequest
   loading.value = true
+  const criteria = hydrateProfile
+    ? {}
+    : {
+        ...linkedCriteriaPayload(draft),
+        min_beds: normalizeMinBeds(draft.minBeds) ?? '',
+        international_type: draft.internationalType || '',
+        international_country: draft.internationalCountry || '',
+        finishing_type: draft.preferredFinishing || '',
+        max_price: isRent.value ? null : (draft.buyerBudget ?? ''),
+        rent_budget: isRent.value ? (draft.rentBudget ?? '') : null,
+        down_payment_budget: isRent.value
+          ? null
+          : (draft.downPaymentBudget ?? ''),
+        monthly_installment_budget: isRent.value
+          ? null
+          : (draft.monthlyInstallmentBudget ?? ''),
+        delivery_date: draft.preferredDeliveryDate || '',
+        budget_currency: activeCurrency.value || null,
+      }
   try {
     const result = await call(
       'real_estate_crm_customs.api.get_smart_matched_units',
       {
         lead: props.leadId,
         interest: props.interestId || null,
-        interest_category: localCategory.value,
-        inventory_search_scope: isRent.value ? 'Resale' : localScope.value,
-        deal_type: isRent.value ? DEAL_RENT : DEAL_BUY,
-        search: filters.search || null,
-        destination: filters.destination || null,
-        project: filters.project || null,
-        developer: filters.developer || null,
-        unit_category: filters.unitCategory || null,
-        physical_unit_type: filters.unitType || null,
-        finishing_type: filters.finishingType || null,
-        min_price: isRent.value ? null : filters.minPrice || null,
-        max_price: isRent.value ? null : filters.maxPrice || null,
-        rent_budget: isRent.value ? filters.rentBudget || null : null,
-        down_payment_budget: isRent.value ? null : filters.downPaymentBudget || null,
-        monthly_installment_budget: isRent.value
-          ? null
-          : filters.monthlyInstallmentBudget || null,
-        delivery_date: filters.deliveryDate || null,
-        budget_currency: filters.budgetCurrency || currency.value || null,
+        interest_category: draft.interestCategory,
+        inventory_search_scope: scopeForCategory(
+          draft.interestCategory,
+          draft.inventorySearchScope,
+          draft.dealType,
+        ),
+        ...(hydrateProfile ? {} : { deal_type: draft.dealType }),
+        ...criteria,
+        search: search.value || null,
         include_unit: props.includeUnit || null,
         strict_filters: strictFilters.value ? 1 : 0,
       },
     )
-    if (request !== matchRequest) return
+    if (request !== matchRequest || !show.value) return
     units.value = result?.units || []
     matchProfile.value = result?.profile_alias || result?.profile || {}
-    if (result?.currency) currency.value = result.currency
     smartMatchActive.value = Boolean(
       result?.criteria_exists ?? result?.smart_match_active,
     )
-    if (hydrateProfile) applyProfileToFilters(matchProfile.value)
-    units.value.forEach((unit) => {
+    if (result?.currency) currency.value = result.currency
+    if (hydrateProfile) applySource(matchProfile.value)
+    for (const unit of units.value)
       if (selectedUnits.value.includes(unit.name))
         selectedRecords.value.set(unit.name, unit)
-    })
-    if (
-      props.selectionMode === 'single' &&
-      props.includeUnit &&
-      units.value.some((unit) => unit.name === props.includeUnit)
-    ) {
-      selectedUnits.value = [props.includeUnit]
-    }
   } catch (error) {
     if (request !== matchRequest) return
     units.value = []
@@ -989,117 +668,95 @@ async function fetchUnits({ hydrateProfile = false } = {}) {
     if (request === matchRequest) loading.value = false
   }
 }
-
-async function submitSelection() {
-  if (!selectedUnits.value.length) return
-  submitting.value = true
-  try {
-    const selectedPropertyRecords = selectedUnits.value
-      .map((name) => selectedRecords.value.get(name))
-      .filter(Boolean)
-    // Selection is a workflow draft only. The parent action bundle atomically
-    // creates/updates Interests; this picker must never directly link units.
-    emit(
-      'selected',
-      props.selectionMode === 'single'
-        ? selectedPropertyRecords[0]
-        : selectedPropertyRecords,
-    )
-    selectionCommitted.value = true
-    show.value = false
-  } finally {
-    submitting.value = false
-  }
+async function resetToLeadProfile() {
+  await initializePicker()
 }
-
+async function initializePicker() {
+  initializing = true
+  search.value = ''
+  strictFilters.value = false
+  const source = props.pendingDraft ?? props.initialCriteria
+  applySource(source)
+  await fetchFilterOptions()
+  await fetchUnits({
+    hydrateProfile: !props.pendingDraft && !Object.keys(source).length,
+  })
+  initializing = false
+}
+function submitSelection() {
+  if (submitting.value) return
+  const records = selectedUnits.value
+    .map((name) => selectedRecords.value.get(name))
+    .filter(Boolean)
+  if (!records.length) return
+  submitting.value = true
+  // Only hand the pending choice back; never mutate Interests in a picker.
+  emit('criteria-change', {
+    ...buildInterestCriteriaPayload(draft),
+    international_type: draft.internationalType,
+    international_country: draft.internationalCountry,
+  })
+  emit('selected', props.selectionMode === 'single' ? records[0] : records)
+  committed.value = true
+  show.value = false
+  submitting.value = false
+}
 function closeDialog() {
   show.value = false
 }
-
 watch(
-  () => props.interestCategory,
-  (value) => {
-    localCategory.value = value || 'Resale'
-    localScope.value = scopeForCategory(value, props.inventorySearchScope)
-    clearIncompatibleSelectedUnits()
-    if (show.value) initializePicker()
+  () =>
+    JSON.stringify([
+      draft.typeChoices,
+      draft.placeChoices,
+      draft.inventorySearchScope,
+      draft.minBeds,
+      draft.nanny,
+    ]),
+  () => {
+    if (!initializing) {
+      matchRequest += 1
+      clearIncompatibleSelections()
+    }
   },
 )
-
 watch(
-  () => props.inventorySearchScope,
-  (value) => {
-    localScope.value = scopeForCategory(localCategory.value, value)
-  },
-)
-
-watch(localScope, () => {
-  clearIncompatibleSelectedUnits()
-  if (show.value) fetchUnits()
-})
-
-watch(
-  () => filters.dealType,
-  async (dealType, previous) => {
-    if (!show.value || dealType === previous) return
+  () => draft.dealType,
+  (value, previous) => {
+    if (initializing || !previous || value === previous) return
     selectedUnits.value = []
     selectedRecords.value = new Map()
-    if (dealType === DEAL_RENT) localScope.value = 'Resale'
-    await fetchFilterOptions()
-    fetchUnits()
+    if (value === 'Rent') draft.inventorySearchScope = 'Resale'
+    fetchFilterOptions()
   },
 )
-
 watch(
-  () => filters.unitCategory,
-  (category) => {
-    const typeCategory = filterOptions.unitTypeCategories?.[filters.unitType]
-    if (category && filters.unitType && typeCategory && typeCategory !== category)
-      filters.unitType = ''
+  show,
+  (value, previous) => {
+    if (value) {
+      committed.value = false
+      selectedUnits.value = props.includeUnit ? [props.includeUnit] : []
+      selectedRecords.value = new Map()
+      initializePicker()
+    } else {
+      matchRequest += 1
+      optionRequest += 1
+      if (previous && !committed.value) emit('cancelled')
+    }
   },
+  { immediate: true },
 )
-
-watch(
-  () => [filters.destination, filters.developer],
-  () => {
-    if (!show.value) return
-    loadCompounds()
-  },
-)
-
-watch(
-  () => filters.project,
-  async (project) => {
-    if (!show.value) return
-    await resolveSelectedCompound(project)
-    clearIncompatibleSelectedUnits()
-  },
-)
-
-async function initializePicker() {
-  clearFilterValues()
-  strictFilters.value = false
-  await fetchFilterOptions()
-  const hasInitialCriteria = Object.values(props.initialCriteria || {}).some(
-    (value) => value !== null && value !== undefined && value !== '',
-  )
-  if (hasInitialCriteria) {
-    applyInitialCriteria()
-    await loadCompounds()
-    await fetchUnits()
-  } else {
-    await fetchUnits({ hydrateProfile: true })
-  }
-}
-
-watch(show, (value, previous) => {
-  if (value) {
-    selectionCommitted.value = false
-    selectedUnits.value = props.includeUnit ? [props.includeUnit] : []
-    selectedRecords.value = new Map()
-    initializePicker()
-    return
-  }
-  if (previous && !selectionCommitted.value) emit('cancelled')
+onBeforeUnmount(() => {
+  matchRequest += 1
+  optionRequest += 1
 })
 </script>
+
+<style scoped>
+.picker-label {
+  @apply flex flex-col gap-1 text-xs font-medium text-ink-gray-6;
+}
+.picker-input {
+  @apply h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8;
+}
+</style>

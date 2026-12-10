@@ -80,13 +80,17 @@
             <div class="min-w-0">
               <div class="font-medium text-ink-gray-9">{{ unit.unit_number || unit.sku || unit.name }}</div>
               <div class="mt-1 text-xs text-ink-gray-6">
-                {{ unit.project || __('No Compound') }} · {{ unit.listing_purpose || __('—') }}
+                {{ unit.project || unit.destination || __('No Compound') }}
+                <span v-if="unit.fast_selling"> · {{ __('Fast Selling') }}</span>
               </div>
               <div class="mt-2 flex flex-wrap gap-2 text-xs">
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Listing') }}: {{ unit.listing_status || __('Legacy') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Availability') }}: {{ unit.availability_status || __('—') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Active Buyers') }}: {{ unit.active_buyer_interest_count || 0 }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('All Buyers') }}: {{ unit.total_buyer_interest_count || 0 }}</span>
+              </div>
+              <div v-if="unit.readiness" class="mt-2 text-xs text-ink-gray-7">
+                {{ unit.readiness.ready ? __('Ready for inventory') : __('Not ready for inventory') }}<span v-if="unit.readiness.missing?.length">: {{ unit.readiness.missing.map(code => __(readinessLabel(code))).join('; ') }}</span>
               </div>
               <div v-if="unit.next_verification_due" class="mt-2 text-xs text-ink-gray-6">
                 {{ __('Next availability verification') }}: {{ formatDate(unit.next_verification_due) }}
@@ -121,6 +125,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { readinessLabel } from '@/utils/unitIntake'
 import { Button } from 'frappe-ui'
 
 const props = defineProps({
