@@ -557,7 +557,7 @@ import {
   isTranslatable,
 } from '@/utils'
 import { getView } from '@/utils/view'
-import { ownerIntakePayload, syncUnitProject, unitFormTabs } from '@/utils/unitIntake'
+import { createUnitTypeSettings, ownerIntakePayload, syncUnitProject, unitFormTabs } from '@/utils/unitIntake'
 import { renderFieldLayoutDialog } from '@/utils/renderFieldLayoutDialog'
 import {
   DEAL_RENT,
@@ -595,7 +595,7 @@ import {
   usePageMeta,
   toast,
 } from 'frappe-ui'
-import { ref, computed, watch, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useActiveTabManager } from '@/composables/useActiveTabManager'
 
@@ -1907,15 +1907,23 @@ async function addOwnerProperty(action = null) {
   action = action || ownerWorkflow.data?.current_action
   const lead = props.leadId
   const client_request_id = window.crypto.randomUUID()
+  const typeState = reactive({ settings: null, pending: false, error: '' })
+  const typeSettings = createUnitTypeSettings(call, typeState)
+  let intakeTabs = []
   const values = await renderFieldLayoutDialog({
     title: __('Add Owner Property'), doctype: 'Real Estate Unit', size: '5xl',
     defaults: { owner_lead: lead, inventory_type: 'Resale', area_uom: 'Sq M', over_type: 'Net',
       listing_purpose: OWNER_INTENT_LISTING_PURPOSE[doc.value.owner_intent] || 'For Sale', pricing_method: 'Owner Price' },
-    transformTabs: (tabs, data) => unitFormTabs(tabs, data, { ownerIntake: true }),
-    onChange: (data, previous) => syncUnitProject(data, previous, call),
+    transformTabs: (tabs, data) => {
+      intakeTabs = tabs
+      return unitFormTabs(tabs, data, { ownerIntake: true, typeSettings: typeSettings.current(data) })
+    },
+    onChange: (data, previous) => Promise.all([
+      typeSettings.update(data), syncUnitProject(data, previous, call),
+    ]),
     submitLabel: __('Create Owner Unit'),
     onSubmit: async (data) => {
-      const unit_data = ownerIntakePayload(data)
+      const unit_data = ownerIntakePayload(data, { tabs: intakeTabs, typeSettings: typeSettings.current(data) })
       if (action?.name) {
         await call('real_estate_crm_customs.owner_workflow.submit_owner_action', {
           lead, payload: { action_name: action.name, unit_data, pricing_method: data.pricing_method },
@@ -1928,6 +1936,7 @@ async function addOwnerProperty(action = null) {
       }
     },
   })
+  typeSettings.invalidate()
   if (values) { reloadActionWeb(); toast.success(__('Unit saved. Open the Unit to add inventory evidence and review the missing items.')) }
 }
 

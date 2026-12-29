@@ -16,6 +16,9 @@
         <span class="rounded bg-surface-gray-2 px-2.5 py-1 text-ink-gray-7">
           {{ __('Qualification') }}: {{ context?.qualification || __('Unknown') }}
         </span>
+        <span v-if="fastSellingCount && !loading" class="rounded bg-surface-orange-1 px-2.5 py-1 font-medium text-ink-orange-3">
+          {{ __('Fast Selling Units') }}: {{ fastSellingCount }}
+        </span>
       </div>
     </div>
 
@@ -81,9 +84,9 @@
               <div class="font-medium text-ink-gray-9">{{ unit.unit_number || unit.sku || unit.name }}</div>
               <div class="mt-1 text-xs text-ink-gray-6">
                 {{ unit.project || unit.destination || __('No Compound') }}
-                <span v-if="unit.fast_selling"> · {{ __('Fast Selling') }}</span>
               </div>
               <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                <span v-if="isFastSelling(unit)" class="rounded bg-surface-orange-1 px-2 py-1 font-medium text-ink-orange-3">{{ __('Fast Selling') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Listing') }}: {{ unit.listing_status || __('Legacy') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Availability') }}: {{ unit.availability_status || __('—') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Active Buyers') }}: {{ unit.active_buyer_interest_count || 0 }}</span>
@@ -91,6 +94,9 @@
               </div>
               <div v-if="unit.readiness" class="mt-2 text-xs text-ink-gray-7">
                 {{ unit.readiness.ready ? __('Ready for inventory') : __('Not ready for inventory') }}<span v-if="unit.readiness.missing?.length">: {{ unit.readiness.missing.map(code => __(readinessLabel(code))).join('; ') }}</span>
+              </div>
+              <div v-if="unit.readiness?.packet_ready != null" class="mt-1 text-xs text-ink-gray-6">
+                {{ unit.readiness.packet_ready ? __('Private sales packet complete') : __('Private sales packet incomplete') }}<span v-if="packetGaps(unit).length">: {{ packetGaps(unit).map(code => __(readinessLabel(code))).join('; ') }}</span>
               </div>
               <div v-if="unit.next_verification_due" class="mt-2 text-xs text-ink-gray-6">
                 {{ __('Next availability verification') }}: {{ formatDate(unit.next_verification_due) }}
@@ -136,6 +142,12 @@ const props = defineProps({
 defineEmits(['run-action', 'reschedule-action', 'open-unit'])
 
 const currentAction = computed(() => props.context?.current_action || null)
+const isFastSelling = (unit) => Number(unit.fast_selling) === 1
+const fastSellingCount = computed(() => (props.context?.units || []).filter(isFastSelling).length)
+
+function packetGaps({ readiness }) {
+  return (readiness.packet_missing || []).filter((code) => !readiness.missing?.includes(code))
+}
 
 function actionLabel(definition) {
   return definition?.label || `${definition?.action_type || ''}${definition?.purpose ? ` — ${definition.purpose}` : ''}`

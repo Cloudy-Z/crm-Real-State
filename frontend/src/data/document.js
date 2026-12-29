@@ -213,8 +213,11 @@ export function useDocument(doctype, docname, resourceOverrides = {}) {
 
     if (!fields || fields.length === 0) return
 
-    const overrides =
-      documentsCache[doctype][docname || '']?.fieldPropertyOverrides || {}
+    const cachedDocument = documentsCache[doctype][docname || '']
+    const overrides = { ...(cachedDocument?.fieldPropertyOverrides || {}) }
+    for (const [fieldname, properties] of Object.entries(cachedDocument?.fieldPolicyOverrides || {})) {
+      overrides[fieldname] = { ...(overrides[fieldname] || {}), ...properties }
+    }
 
     const missingFields = findMissingMandatory(fields, doc, {
       propertyOverrides: overrides,

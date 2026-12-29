@@ -265,7 +265,7 @@
       :docname="data.name"
       :fieldname="field.fieldname"
       :imageOnly="field.fieldtype === 'Attach Image'"
-      :private="Boolean(field.private) || ['listing_agreement_file', 'signed_contract', 'file', 'unit_layout', 'payment_sheet', 'unit_photo'].includes(field.fieldname)"
+      :private="Boolean(field.private) || ['listing_agreement_file', 'signed_contract', 'file', 'unit_layout', 'payment_sheet', 'unit_photo', 'building_design'].includes(field.fieldname)"
       :disabled="Boolean(field.read_only)"
       @change="(v) => fieldChange(v, field)"
     />
@@ -341,7 +341,7 @@ import {
   DateTimePicker,
   TimePicker,
 } from 'frappe-ui'
-import { computed, provide, inject, ref } from 'vue'
+import { computed, provide, inject, ref, unref, watchEffect } from 'vue'
 
 const props = defineProps({
   field: { type: Object, required: true },
@@ -374,7 +374,7 @@ const formDocument = ref(null)
 // Standalone mode: context injected from FieldLayout when context prop is set
 const standaloneContext = inject('fieldLayoutContext', null)
 
-if (standaloneContext) {
+if (unref(standaloneContext)) {
   // Standalone mode — no useDocument, no scripting triggers
   // Field changes update data directly
   triggerOnChange = async (fieldname, value, row) => {
@@ -385,7 +385,7 @@ if (standaloneContext) {
     }
   }
   triggerButton = async () => {}
-  formDocument.value = standaloneContext
+  watchEffect(() => { formDocument.value = unref(standaloneContext) })
 
   // Provide no-op triggers for child Grid components
   provide('triggerOnChange', triggerOnChange)
@@ -394,7 +394,7 @@ if (standaloneContext) {
   provide('triggerOnRowRemove', async () => {})
   provide(
     'fieldPropertyOverrides',
-    computed(() => standaloneContext?.fieldPropertyOverrides || {}),
+    computed(() => unref(standaloneContext)?.fieldPropertyOverrides || {}),
   )
 } else if (!isGridRow) {
   const {
@@ -451,7 +451,10 @@ function getFieldOverrides(fieldname) {
     if (!colOv && !rowOv) return undefined
     return { ...(colOv || {}), ...(rowOv || {}) }
   }
-  return formDocument.value?.fieldPropertyOverrides?.[fieldname]
+  const script = formDocument.value?.fieldPropertyOverrides?.[fieldname]
+  const policy = formDocument.value?.fieldPolicyOverrides?.[fieldname]
+  if (!policy) return script
+  return { ...(script || {}), ...policy }
 }
 
 const field = computed(() => {
@@ -590,6 +593,8 @@ async function handleButtonClick(field) {
 }
 
 async function fieldChange(value, df) {
+  // Late picker/upload callbacks cannot edit fields that became hidden/locked.
+  if (!field.value.visible || field.value.read_only) return
   value = Array.isArray(value)
     ? value
     : typeof value === 'object' && value !== null && 'value' in value

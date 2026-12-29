@@ -1,6 +1,6 @@
 # Portal handoff: December Buyer and Unit forms
 
-The December working tree implements linked Buyer criteria, unpriced Unit intake and internal suggestion review. This handoff describes portal `develop` with backend `main`, reviewed on 10 December 2026. Actual checks and deployment status belong in [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md), not an October baseline.
+The December working tree implements linked Buyer criteria, unpriced Unit intake and internal suggestion review. This handoff describes portal `develop` with backend `main`, reviewed on 29 December 2026. Actual checks and deployment status belong in [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md), not an October baseline.
 
 Read the [backend contract and editable diagrams](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/README.md), [Smart Match guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/SMART_MATCH.md) and [acceptance checklist](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/acceptance.md). Hidden/disabled controls are convenience; server validation is authoritative. No public website or publishing work is included.
 
@@ -15,7 +15,23 @@ Read the [backend contract and editable diagrams](https://github.com/Cloudy-Z/cr
 | Unit form | Single type/location, permitted standalone geography, workflow-controlled Availability and server Ready for inventory reasons | `pages/RealEstateForm.vue`, `utils/realEstate.js`, `utils/unitIntake.js` |
 | Owner Add Property | Full sectioned intake, current Owner and Resale source locked, Availability omitted, either path may start unpriced | `pages/Lead.vue`, `components/OwnerListingWorkflow.vue`, `utils/unitIntake.js` |
 
-The property block is Unit Category → Inventory Type → Unit Type → Destination → Developer → Compound → Finishing Status → Delivery Date → No. of Beds → Nanny. Unit Number is separate. Units also carry Floor, Number of Floors, five areas and Area Unit, Baths, Driver, Storage, Parking and Fast Selling. Buyer choices are alternatives; physical Units stay single-valued. Request Inventory Type offers Resale, Primary, Rent or International; Rent maps to Resale. Both scope remains domestic.
+Buyer order: Unit Category → Inventory Type → Unit Type → Destination → Developer → Compound → Finishing Status → Delivery Date → No. of Beds → Nanny. Request Inventory Type offers Resale, Primary, Rent or International; Rent maps to Resale. Both scope remains domestic. Buyer choices are alternatives; physical Units stay single-valued.
+
+## 29 December: Unit and Add Property
+
+| Physical property column | Order on a wide screen |
+|---|---|
+| Core and location | Unit Category → Inventory Type → Unit Type → Destination → Developer → Compound → Finishing Status → Delivery Date → Unit Number (per contract) |
+| Dimensions | Floor → Floors → built-up area (BUA), Area Unit, land, garden, roof and terrace areas |
+| Specifications and status | No. of Beds → No. of Baths → Nanny → Driver → Storage → Parking → Availability Status |
+
+The general Unit form shows workflow-controlled Availability Status. Owner Add Property omits it, locks the Owner and Resale source, and keeps Pricing Method. Listing Purpose remains stored for sale/rent eligibility and closing, not shown as an agent choice. Fast Selling is a Unit tag. The Owner panel counts only tagged Units returned to the current user; it does not create an Owner flag.
+
+The Unit Type master answers three independent questions. `can_exist_outside_compound` permits a standalone address, `room_counts_applicable` controls room data, and `is_land` permits the agent to confirm empty land. Never infer these from a translated label, a missing Compound, or zero rooms. Destination remains required. Gas stations and schools can be standalone without receiving the land exemption.
+
+For standalone land, hide Developer and Compound on new intake. Keep a saved Compound link visible. Hide room details for non-room types. Land also omits floors, garden, roof, terrace, storage and parking. Only an explicit **Confirmed Empty Land** (`is_empty_land`) on a land type removes the need for BUA, finishing and layout. Enter a positive land area for commercial readiness. Resolve conflicting building or room values before confirming; do not clear historical data automatically. Unconfirmed land still needs finishing and a layout for the respective gates.
+
+Use the backend layouts, not a second hard-coded form. `unitIntake.js` checks active type settings, filters fields and protects the submitted copy. Test rapid category and type changes on both `Lead.vue` and `RealEstateForm.vue`: stale replies must not restore a cleared parent or make a hidden draft mandatory. Do not turn an unreadable master into a waiver. The document controls appear on saved Units; Owner cards show commercial and packet gaps separately.
 
 ## Alternative branches and guided review
 
@@ -41,7 +57,14 @@ Availability Verification offers **Review Documents** to move the Unit to Docume
 
 Owner approval, commercial readiness and private packet completeness are separate. Owner Listed requires private legal evidence/agreement and applicable price. `inventory_readiness.get_inventory_readiness` returns live `ready`/`missing` and separate `packet_ready`/`packet_missing`. Owner cards and Unit form use commercial reasons. Primary and historical stock also pass the live commercial gate; blank Owner lifecycle does not bypass it.
 
-Missing marketing files and Unknown installments never block otherwise valid internal matching. Packet completeness adds private Unit-specific `unit_layout`, declared installments and `payment_sheet` when outstanding/Remaining is positive. Delivery today or earlier also needs `unit_photo`, evaluated live. These fields are an internal dossier, not publishing authorization. No website target, publish action, public derivative or feed exists.
+| Condition at the time of the check | Required private evidence |
+|---|---|
+| Every Unit except confirmed empty land | Unit-specific Layout (`unit_layout`), not a Compound plan |
+| Outstanding installments or positive Remaining | Payment Sheet (`payment_sheet`) and a consistent Outstanding declaration |
+| Delivery today or earlier, using the site date | Unit Pictures (`unit_photo`) |
+| Delivery in the future | Building Design (`building_design`, PDF or supported image) |
+
+These rules accumulate. **Empty land waives only Layout among the documents.** A future empty parcel with a balance still needs Building Design and a Payment Sheet. On delivery day the required media changes to Unit Pictures without a save. A missing or invalid date blocks readiness; the server does not guess the media. Declare installments as None or Outstanding; Unknown is not proof of settlement. Missing marketing files do not block otherwise eligible internal matching. A complete packet is a private checklist for a future website, not permission to publish or expose attachments.
 
 Keep legal and packet evidence separate. Files must be distinct, valid private Files associated with the exact Unit and evidence field. No legal aliases, cross-Unit reuse, public/remote URL substitution or generic Compound plan. New intake omits packet uploads; attach them after saving. Field/upload components preserve private flags and field identity. Readiness responses return reasons, never raw private URLs or Owner details.
 

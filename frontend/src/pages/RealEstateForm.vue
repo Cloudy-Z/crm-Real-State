@@ -32,7 +32,7 @@
           :label="isNew ? __('Create') : __('Save')"
           variant="solid"
           :loading="saving"
-          :disabled="!isNew && !canWrite"
+          :disabled="!canWrite || unitTypeState.pending"
           @click="saveRecord"
         />
       </div>
@@ -101,19 +101,20 @@
           <li v-for="reason in unitInsights.readiness.missing" :key="reason">{{ __(readinessLabel(reason)) }}</li>
         </ul>
         <template v-if="unitInsights.readiness.packet_ready != null">
-          <h3 class="mt-3 text-sm font-medium">{{ unitInsights.readiness.packet_ready ? __('Private sales packet complete') : __('Private sales packet incomplete') }}</h3>
-          <p class="text-xs text-ink-gray-6">{{ __('Missing marketing files do not block internal matching. Nothing is published online.') }}</p>
+          <h3 class="mt-3 text-sm font-medium">{{ unitInsights.readiness.packet_ready ? __('Private website-readiness packet complete') : __('Private website-readiness packet incomplete') }}</h3>
+          <p class="text-xs text-ink-gray-6">{{ __('Internal readiness only: nothing is published and no public website is connected. Missing packet files do not block internal matching. A layout is required except for confirmed empty land, a Unit photo for ready-to-move stock, and Building Design for future delivery, including empty land. A payment sheet is required when installments remain.') }}</p>
           <ul class="mt-1 list-disc ps-5 text-sm text-ink-gray-7">
-            <li v-for="reason in (unitInsights.readiness.packet_missing || []).filter(r => !unitInsights.readiness.missing.includes(r))" :key="reason">{{ __(readinessLabel(reason)) }}</li>
+            <li v-for="reason in unitInsights.readiness.packet_missing || []" :key="reason">{{ __(readinessLabel(reason)) }}</li>
           </ul>
         </template>
       </section>
       <section class="rounded-xl border bg-surface-white p-4 shadow-sm sm:p-6">
-        <p v-if="doctype === 'Real Estate Unit' && isNew" class="mb-3 text-sm text-ink-gray-6">{{ __('Save the Unit first, then attach its private floor plan, payment sheet and photos.') }}</p>
+        <p v-if="doctype === 'Real Estate Unit' && isNew" class="mb-3 text-sm text-ink-gray-6">{{ __('Save the Unit first, then attach its private floor plan, payment sheet, photos and Building Design.') }}</p>
+        <p v-if="doctype === 'Real Estate Unit' && unitTypeState.error" class="mb-3 text-sm text-ink-gray-6" role="status">{{ __(unitTypeState.error) }}</p>
         <FieldLayout
           v-if="layout.data"
           :key="canWrite ? 'write' : 'read'"
-          :tabs="doctype === 'Real Estate Unit' ? unitFormTabs(layout.data, doc, { persistedOwner, isNew }) : layout.data"
+          :tabs="doctype === 'Real Estate Unit' ? unitTabs : layout.data"
           :data="doc"
           :doctype="doctype"
           :context="canWrite ? null : fieldLayoutContext"
@@ -196,7 +197,7 @@ import DeleteLinkedDocModal from '@/components/DeleteLinkedDocModal.vue'
 import ErrorPage from '@/components/ErrorPage.vue'
 import FieldLayout from '@/components/FieldLayout/FieldLayout.vue'
 import LayoutHeader from '@/components/LayoutHeader.vue'
-import { readinessLabel, syncUnitProject, unitFormTabs } from '@/utils/unitIntake'
+import { createUnitTypeSettings, readinessLabel, syncUnitProject, unitDraftPayload, unitFormTabs, unitLayoutPolicy } from '@/utils/unitIntake'
 import { isMobileView } from '@/composables/settings'
 import { useDocument } from '@/data/document'
 import { usersStore } from '@/stores/users'
@@ -206,7 +207,7 @@ import {
   realEstateEntityByDoctype,
 } from '@/utils/realEstate'
 import { Breadcrumbs, call, createResource, toast, usePageMeta } from 'frappe-ui'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const props = defineProps({
@@ -240,8 +241,18 @@ const {
 
 const doc = computed(() => document.doc || {})
 const unitInsights = ref(null)
-const persistedOwner = ref('')
-watch(() => [doc.value?.name, doc.value?.modified], () => { persistedOwner.value = isNew.value ? '' : doc.value.owner_lead || '' }, { immediate: true })
+const persistedOwner = computed(() => isNew.value ? '' : document.originalDoc?.owner_lead || '')
+const unitTypeState = reactive({ settings: null, pending: false, error: '' })
+const unitTypeSettings = createUnitTypeSettings(call, unitTypeState)
+const unitOptions = computed(() => ({
+  persistedOwner: persistedOwner.value,
+  persistedDoc: isNew.value ? {} : document.originalDoc || {},
+  isNew: isNew.value,
+  typeSettings: unitTypeSettings.current(doc.value),
+}))
+watch(() => [document.doc, doc.value.physical_unit_type, doc.value.unit_category], () => {
+  if (doctype === 'Real Estate Unit' && document.doc) unitTypeSettings.update(document.doc)
+}, { immediate: true })
 const viewedUnitNames = new Set()
 const showUnitInsights = computed(() =>
   doctype === 'Real Estate Unit' && !isNew.value && Boolean(doc.value?.name),
@@ -348,6 +359,11 @@ const layout = createResource({
   auto: true,
 })
 
+const unitTabs = computed(() => unitFormTabs(layout.data, doc.value, unitOptions.value))
+watch(() => unitLayoutPolicy(layout.data, doc.value, unitOptions.value), policy => {
+  if (doctype === 'Real Estate Unit') document.fieldPolicyOverrides = policy
+}, { immediate: true, flush: 'sync' })
+
 const fieldLayoutContext = computed(() => {
   const fieldPropertyOverrides = {
     ...(document.fieldPropertyOverrides || {}),
@@ -370,7 +386,7 @@ const fieldLayoutContext = computed(() => {
       }
     }
   }
-  return { fieldPropertyOverrides }
+  return { fieldPropertyOverrides, fieldPolicyOverrides: document.fieldPolicyOverrides || {} }
 })
 
 const create = createResource({
@@ -434,32 +450,8 @@ watch(() => document.doc?.project, (project, previous) => {
 
 // A Unit Type from another category is cleared when the category changes,
 // so the saved category always matches the Unit Type (the server enforces it).
-watch(
-  () => document.doc?.unit_category,
-  async (category, previous) => {
-    if (doctype !== 'Real Estate Unit') return
-    if (!category || category === previous) return
-    const unitType = document.doc?.physical_unit_type
-    if (!unitType) return
-    try {
-      const row = await call('frappe.client.get_value', {
-        doctype: 'Real Estate Unit Type',
-        filters: unitType,
-        fieldname: 'unit_category',
-      })
-      if (
-        row?.unit_category &&
-        row.unit_category !== category &&
-        document.doc?.physical_unit_type === unitType &&
-        document.doc?.unit_category === category
-      ) {
-        document.doc.physical_unit_type = null
-      }
-    } catch {
-      // Lookup failures are harmless; the server keeps category and type consistent.
-    }
-  },
-)
+// createUnitTypeSettings handles category checks with the same readable,
+// active master lookup used by Add Property and ignores stale responses.
 
 const showPhasesPanel = computed(
   () =>
@@ -506,6 +498,7 @@ function formatSummaryValue(value, fieldname) {
 
 async function saveRecord() {
   formError.value = ''
+  if (doctype === 'Real Estate Unit' && unitTypeState.pending) return
   if (!canWrite.value) {
     formError.value = isNew.value
       ? __('You do not have permission to create this document.')
@@ -525,13 +518,18 @@ async function saveRecord() {
     create.submit({
       doc: {
         doctype,
-        ...document.doc,
+        ...(doctype === 'Real Estate Unit' ? unitDraftPayload(document.doc, layout.data, unitOptions.value) : document.doc),
       },
     })
     return
   }
 
   document.save.submit(null, {
+    beforeSubmit(params) {
+      if (doctype === 'Real Estate Unit') params.fieldname = unitDraftPayload(params.fieldname, layout.data, {
+        ...unitOptions.value, persistedDoc: document.originalDoc || {},
+      })
+    },
     onSuccess() {
       toast.success(__('{0} updated successfully', [config.entityLabel]))
       document.reload?.()
@@ -575,6 +573,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  unitTypeSettings.invalidate()
+  if (doctype === 'Real Estate Unit') document.fieldPolicyOverrides = {}
   if (!isNew.value) return
   document.doc = newRealEstateDocument(config)
   document.fieldPropertyOverrides = {}

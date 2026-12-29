@@ -1,4 +1,4 @@
-import { evaluateExpression } from '@/utils/expressions'
+import { evaluateExpression, evaluateDependsOnValue } from '@/utils/expressions'
 
 /**
  * Safely parse link_filters which can be a JSON string or already an object.
@@ -96,6 +96,8 @@ export function findMissingMandatory(fields, doc, options = {}) {
     const isHidden =
       overrides.hidden !== undefined ? overrides.hidden : df.hidden
     if (isHidden) continue
+    const dependsOn = overrides.depends_on ?? df.depends_on
+    if (overrides.hidden === undefined && dependsOn && !evaluateDependsOnValue(dependsOn, doc)) continue
 
     // Determine if field is required (script override wins)
     let isRequired
@@ -105,7 +107,7 @@ export function findMissingMandatory(fields, doc, options = {}) {
       isRequired = true
     } else {
       let parent = doctypesMeta[df.parent] || null
-      isRequired = evaluateExpression(df.mandatory_depends_on, doc, parent)
+      isRequired = evaluateExpression(overrides.mandatory_depends_on ?? df.mandatory_depends_on, doc, parent)
     }
 
     if (!isRequired) continue

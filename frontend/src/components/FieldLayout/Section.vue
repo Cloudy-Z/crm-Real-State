@@ -9,8 +9,11 @@
     ]"
   >
     <CollapsibleSection
-      class="flex sm:flex-row flex-col gap-4 text-lg font-medium"
-      :class="{ 'px-3 sm:px-5': hasTabs }"
+      class="gap-4 text-lg font-medium"
+      :class="[
+        section.columns.length === 3 ? 'grid grid-cols-1 lg:grid-cols-3' : 'flex flex-col sm:flex-row',
+        { 'px-3 sm:px-5': hasTabs },
+      ]"
       :labelClass="['text-lg font-medium', { 'px-3 sm:px-5': hasTabs }]"
       :label="section.label"
       :hideLabel="section.hideLabel || !section.label"

@@ -46,6 +46,7 @@
     </Tooltip>
     <button
       v-if="!disabled"
+      type="button"
       class="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-gray-4 hover:bg-surface-gray-2 hover:text-ink-gray-7 dark:hover:bg-surface-gray-4"
       :title="__('Clear')"
       @click.prevent="clearAttachment"

@@ -89,7 +89,7 @@ provide('hasTabs', hasTabs)
 provide('doctype', props.doctype)
 provide('preview', props.preview)
 provide('isGridRow', props.isGridRow)
-provide('fieldLayoutContext', props.context)
+provide('fieldLayoutContext', computed(() => props.context))
 </script>
 <style scoped>
 .section:not(:has(.field)) {

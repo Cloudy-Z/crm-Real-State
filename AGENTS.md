@@ -112,11 +112,19 @@ This fork is the **portal UI** of a real-estate CRM. The business rules, data mo
 - `AGENTS.md`: invariants, workflow model, incident log and safe-change procedures (AI-agent knowledge base).
 - `docs/TECHNICAL_GUIDE.md`: the full human-readable technical guide, with diagrams.
 
-Snapshot: December implementation, reviewed 10 December 2026, backend `main` and portal `develop`. Deploy/migrate custom app before the portal. Implementation does not claim a completed deployment.
+Snapshot: December implementation, reviewed 29 December 2026, backend `main` and portal `develop`. Deploy/migrate custom app before the portal. Implementation does not claim a completed deployment.
+
+### 29 December: physical intake and document checks
+
+Keep Buyer’s ten ordered criteria separate from the three physical columns. The first ends with contract Unit Number, the second groups floors and areas, and the third ends with workflow-controlled Availability (omit this in Owner intake). Derive Fast Selling badges and count from readable Units only. Never create a competing Lead field.
+
+Use the active Unit Type’s `is_land`, `room_counts_applicable` and `can_exist_outside_compound` independently. Do not infer vacancy. Only explicit `is_empty_land` on valid land permits missing finishing and layout. Require positive land area for commercial use, preserve stored project links and never silently erase historic fields. Keep Destination and issued SKU protections.
+
+Recheck `packet_ready` separately from `ready`. Layout is required except on confirmed empty land. Require a Payment Sheet when outstanding and use the site date: Building Design before delivery, Unit Pictures starting on delivery day, even for empty land. Never publish or serialize private File URLs through readiness. Use `unitIntake.js` for field policy and payloads on both entry paths. Reject stale master responses. Keep `building_design` in the private field-scoped uploader alongside `unit_layout`, `unit_photo` and `payment_sheet`. The back end validates the actual File. Test narrow screens and switching types before submitting.
 
 Read the [portal handoff](docs/real-estate-december-intake.md), [backend contract](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/README.md), [Smart Match](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/SMART_MATCH.md) and [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md). Buyer alternatives are linked child rows, not arrays in scalar Links. A physical Unit has one type/location. Fast Selling is Unit-only; Investor is Buyer-only.
 
-Owner intake fixes current Owner and Resale source; assigned Owner cannot be changed/cleared by ordinary updates. Both price paths may save unpriced. Owner Price waits on **Price Decision — Collect Owner Price** when figures are absent. Owner approval, live commercial readiness and optional private packet completeness are separate. Primary/historical stock also passes commercial readiness. Missing packet layout/sheet/photo and Unknown installments do not block otherwise valid internal matching. No public property website, feed or publishing work is included. Suggestions remain candidates reviewed through Match Requested Unit and final atomic submit; they do not create offers/Interests automatically.
+Owner intake fixes current Owner and Resale source; assigned Owner cannot be changed/cleared by ordinary updates. Both price paths may save unpriced. Owner Price waits on **Price Decision — Collect Owner Price** when figures are absent. Owner approval, live commercial readiness and optional private packet completeness are separate. Primary/historical stock also passes commercial readiness. Missing packet layout/sheet/photo/design and Unknown installments do not block otherwise valid internal matching. No public property website, feed or publishing work is included. Suggestions remain candidates reviewed through Match Requested Unit and final atomic submit; they do not create offers/Interests automatically.
 
 ### Rules that bind this UI
 
