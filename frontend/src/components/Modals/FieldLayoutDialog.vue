@@ -13,10 +13,17 @@
               variant="ghost"
               class="w-7"
               icon="x"
+              type="button"
               @click="handleCancel"
             />
           </div>
         </div>
+        <p v-if="dependencyState?.pending" class="mb-3 text-sm text-ink-gray-6" role="status">{{ __('Loading property form settings...') }}</p>
+        <div v-if="dependencyState?.error" class="mb-3 flex items-center gap-3" role="alert">
+          <p class="text-sm text-ink-gray-6">{{ __(dependencyState.error) }}</p>
+          <Button v-if="onRetry" type="button" :label="__('Retry form settings')" :disabled="dependencyPending > 0" @click="retryDependencies" />
+        </div>
+        <p v-if="getGuidance" class="mb-3 text-sm text-ink-gray-6" role="status">{{ __(getGuidance(localDoc)) }}</p>
         <div v-if="resolvedTabs">
           <FieldLayout
             :tabs="resolvedTabs"
@@ -36,12 +43,13 @@
             v-for="(action, idx) in resolvedActions"
             :key="action.label + idx"
             class="w-full"
+            type="button"
             :label="__(action.label)"
             :variant="action.variant"
             :theme="action.theme"
             :icon="action.icon"
             :loading="action.loading"
-            :disabled="dependencyPending > 0"
+            :disabled="dependencyPending > 0 || !!dependencyState?.pending || !!dependencyState?.error"
             @click="action.onClick"
           />
         </div>
@@ -71,6 +79,10 @@ const props = defineProps({
   onCancel: { type: Function, default: null },
   onChange: { type: Function, default: null },
   transformTabs: { type: Function, default: null },
+  getFieldPolicy: { type: Function, default: null },
+  dependencyState: { type: Object, default: null },
+  onRetry: { type: Function, default: null },
+  getGuidance: { type: Function, default: null },
   submitLabel: { type: String, default: 'Submit' },
   cancelLabel: { type: String, default: null },
 })
@@ -101,6 +113,7 @@ const localDoc = reactive({ ...props.defaults })
 const fieldLayoutContext = reactive({
   fieldPropertyOverrides: {},
   fieldHtmlMap: {},
+  fieldPolicyOverrides: computed(() => props.getFieldPolicy?.(baseTabs.value || [], localDoc) || {}),
 })
 
 watch(() => ({ ...localDoc }), async (_values, previous) => {
@@ -114,6 +127,13 @@ watch(() => ({ ...localDoc }), async (_values, previous) => {
     dependencyPending.value -= 1
   }
 }, { immediate: true })
+
+async function retryDependencies() {
+  if (!props.onRetry || dependencyPending.value > 0) return
+  dependencyPending.value += 1
+  try { await props.onRetry(localDoc) }
+  finally { dependencyPending.value -= 1 }
+}
 
 // ── Layout resolution ──
 // Priority: tabs > fields > doctype+fieldnames > doctype (Quick Entry)
@@ -190,23 +210,30 @@ if (props.tabs || props.fields) {
   })
 }
 
-const resolvedTabs = computed(() => {
+const baseTabs = computed(() => {
   const fields = typeof props.fields === 'function' ? props.fields(localDoc) : props.fields
   let tabs = props.tabs || (fields ? wrapFieldsInTab(fields) : null)
   if (!tabs) tabs = fetchedTabs.value
   if (!tabs) return null
-  if (props.transformTabs) tabs = props.transformTabs(tabs, localDoc)
   return applyRequiredFlags(tabs, props.required)
+})
+const resolvedTabs = computed(() => {
+  let tabs = baseTabs.value
+  if (!tabs) return null
+  if (props.transformTabs) tabs = props.transformTabs(tabs, localDoc)
+  return tabs
 })
 
 // ── Validation ──
 
 function validate() {
-  if (dependencyPending.value > 0) return false
+  if (dependencyPending.value > 0 || props.dependencyState?.pending || props.dependencyState?.error) return false
   error.value = ''
   const allFields = []
   for (const tab of resolvedTabs.value || []) {
+    if (tab.hidden) continue
     for (const sec of tab.sections || []) {
+      if (sec.hidden) continue
       for (const col of sec.columns || []) {
         for (const f of col.fields || []) allFields.push(f)
       }
@@ -218,8 +245,12 @@ function validate() {
     doctypesMeta = getMeta(props.doctype)?.doctypesMeta || {}
   }
 
+  const propertyOverrides = { ...fieldLayoutContext.fieldPropertyOverrides }
+  for (const [key, policy] of Object.entries(fieldLayoutContext.fieldPolicyOverrides)) {
+    propertyOverrides[key] = { ...(propertyOverrides[key] || {}), ...policy }
+  }
   const missing = findMissingMandatory(allFields, localDoc, {
-    propertyOverrides: fieldLayoutContext.fieldPropertyOverrides,
+    propertyOverrides,
     doctypesMeta,
   })
   if (missing.length > 0) {

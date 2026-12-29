@@ -6,6 +6,14 @@
     <template #right-header>
       <div class="flex items-center gap-2">
         <Button
+          v-if="doctype === 'Real Estate Unit Type' && !isNew && doc.name && (isManager() || getUser()?.name === 'Administrator')"
+          type="button"
+          :label="__('Configure popup fields')"
+          variant="subtle"
+          icon-left="settings"
+          @click="openRealEstateControlPanel(doc.name)"
+        />
+        <Button
           v-if="isManager() && !isMobileView"
           :label="__('Edit Layout')"
           variant="subtle"
@@ -32,7 +40,7 @@
           :label="isNew ? __('Create') : __('Save')"
           variant="solid"
           :loading="saving"
-          :disabled="!canWrite || unitTypeState.pending"
+          :disabled="!canWrite || (doctype === 'Real Estate Unit' && (unitTypeState.pending || !!unitTypeState.error || !unitTypeState.schema))"
           @click="saveRecord"
         />
       </div>
@@ -110,7 +118,12 @@
       </section>
       <section class="rounded-xl border bg-surface-white p-4 shadow-sm sm:p-6">
         <p v-if="doctype === 'Real Estate Unit' && isNew" class="mb-3 text-sm text-ink-gray-6">{{ __('Save the Unit first, then attach its private floor plan, payment sheet, photos and Building Design.') }}</p>
-        <p v-if="doctype === 'Real Estate Unit' && unitTypeState.error" class="mb-3 text-sm text-ink-gray-6" role="status">{{ __(unitTypeState.error) }}</p>
+        <p v-if="doctype === 'Real Estate Unit' && isNew" class="mb-3 text-sm text-ink-gray-6" role="status">{{ __(unitIntakeStage(doc, unitOptions)) }}</p>
+        <p v-if="doctype === 'Real Estate Unit' && unitTypeState.pending" class="mb-3 text-sm text-ink-gray-6" role="status">{{ __('Loading property form settings...') }}</p>
+        <div v-if="doctype === 'Real Estate Unit' && unitTypeState.error" class="mb-3 flex items-center gap-3" role="alert">
+          <p class="text-sm text-ink-gray-6">{{ __(unitTypeState.error) }}</p>
+          <Button type="button" :label="__('Retry form settings')" @click="unitTypeSettings.retry(doc)" />
+        </div>
         <FieldLayout
           v-if="layout.data"
           :key="canWrite ? 'write' : 'read'"
@@ -197,7 +210,8 @@ import DeleteLinkedDocModal from '@/components/DeleteLinkedDocModal.vue'
 import ErrorPage from '@/components/ErrorPage.vue'
 import FieldLayout from '@/components/FieldLayout/FieldLayout.vue'
 import LayoutHeader from '@/components/LayoutHeader.vue'
-import { createUnitTypeSettings, readinessLabel, syncUnitProject, unitDraftPayload, unitFormTabs, unitLayoutPolicy } from '@/utils/unitIntake'
+import { createUnitTypeSettings, readinessLabel, syncUnitProject, unitDraftPayload, unitFormTabs, unitIntakeStage, unitLayoutPolicy, unitPolicyValidation } from '@/utils/unitIntake'
+import { openRealEstateControlPanel } from '@/utils/realEstateControlPanel'
 import { isMobileView } from '@/composables/settings'
 import { useDocument } from '@/data/document'
 import { usersStore } from '@/stores/users'
@@ -216,7 +230,7 @@ const props = defineProps({
 
 const route = useRoute()
 const router = useRouter()
-const { isManager } = usersStore()
+const { isManager, getUser } = usersStore()
 
 const config = route.meta?.realEstate || realEstateEntityByDoctype(route.meta?.doctype)
 const doctype = config.doctype
@@ -248,11 +262,13 @@ const unitOptions = computed(() => ({
   persistedOwner: persistedOwner.value,
   persistedDoc: isNew.value ? {} : document.originalDoc || {},
   isNew: isNew.value,
+  progressive: true,
   typeSettings: unitTypeSettings.current(doc.value),
+  schema: unitTypeSettings.schema(doc.value),
 }))
-watch(() => [document.doc, doc.value.physical_unit_type, doc.value.unit_category], () => {
+watch(() => [document.doc, doc.value.physical_unit_type, doc.value.unit_category, doc.value.inventory_type], () => {
   if (doctype === 'Real Estate Unit' && document.doc) unitTypeSettings.update(document.doc)
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 const viewedUnitNames = new Set()
 const showUnitInsights = computed(() =>
   doctype === 'Real Estate Unit' && !isNew.value && Boolean(doc.value?.name),
@@ -498,12 +514,16 @@ function formatSummaryValue(value, fieldname) {
 
 async function saveRecord() {
   formError.value = ''
-  if (doctype === 'Real Estate Unit' && unitTypeState.pending) return
+  if (doctype === 'Real Estate Unit' && (unitTypeState.pending || unitTypeState.error || !unitTypeSettings.schema(doc.value))) return
   if (!canWrite.value) {
     formError.value = isNew.value
       ? __('You do not have permission to create this document.')
       : __('You do not have permission to update this document.')
     return
+  }
+  if (doctype === 'Real Estate Unit') {
+    const failures = unitPolicyValidation(layout.data, doc.value, unitOptions.value)
+    if (failures.length) { formError.value = failures.join('; '); return }
   }
   if (isNew.value) {
     try {
@@ -513,6 +533,11 @@ async function saveRecord() {
       formError.value =
         err.messages?.[0] || err.message || __('Could not validate document')
       return
+    }
+    if (doctype === 'Real Estate Unit' && (unitTypeState.pending || !unitTypeSettings.schema(doc.value))) return
+    if (doctype === 'Real Estate Unit') {
+      const failures = unitPolicyValidation(layout.data, doc.value, unitOptions.value)
+      if (failures.length) { formError.value = failures.join('; '); return }
     }
     if (checkMandatory(document.doc)) return
     create.submit({
@@ -530,6 +555,10 @@ async function saveRecord() {
         ...unitOptions.value, persistedDoc: document.originalDoc || {},
       })
     },
+    ...(doctype === 'Real Estate Unit' ? { validate() {
+      if (unitTypeState.pending || !unitTypeSettings.schema(doc.value)) return __('Retry property form settings before saving.')
+      return unitPolicyValidation(layout.data, doc.value, unitOptions.value).join('; ')
+    } } : {}),
     onSuccess() {
       toast.success(__('{0} updated successfully', [config.entityLabel]))
       document.reload?.()

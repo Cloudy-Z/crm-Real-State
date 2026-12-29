@@ -114,6 +114,12 @@ This fork is the **portal UI** of a real-estate CRM. The business rules, data mo
 
 Snapshot: December implementation, reviewed 29 December 2026, backend `main` and portal `develop`. Deploy/migrate custom app before the portal. Implementation does not claim a completed deployment.
 
+### 29 December: manager-configured popups
+
+Read the [Control Panel operator and API guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/CRM_CONTROL_PANEL.md) first. The sections below describe the **baseline**, not a second source of mandatory, order or label rules. Managers edit a safe catalog in CRM Settings or from a saved Unit Type. Never add a per-type switch by translated name, expose a script editor, write settings directly, or reset manager layouts on migration. One published revision is shared across users. Scope order is Global → Category → Type, general then exact inventory, Unit then Owner at each level. Interest is a separate shared context for discovery, requirement edit and Smart Match. Require agreement across alternative types before hiding or requiring a shared criterion.
+
+Use `components/Settings/RealEstateControlPanel.vue` and `utils/realEstateControlPanel.js` for the manager editor and shortcut. Reuse `utils/unitIntake.js` and `utils/buyerCriteria.js` for runtime fields. Reject obsolete replies, expose failed loads with retry, and exclude new hidden inputs from validation and payloads without erasing saved values. Do not require a complete request for a Smart Match search. Validate Buyer actions on final submit and keep backend enforcement authoritative. Test all four entry points and a manager/agent role switch.
+
 ### 29 December: physical intake and document checks
 
 Keep Buyer’s ten ordered criteria separate from the three physical columns. The first ends with contract Unit Number, the second groups floors and areas, and the third ends with workflow-controlled Availability (omit this in Owner intake). Derive Fast Selling badges and count from readable Units only. Never create a competing Lead field.

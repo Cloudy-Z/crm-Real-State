@@ -13,6 +13,8 @@
           }}
         </p>
         <BuyerRequirementCriteria
+          ref="buyerCriteria"
+          persisted
           :model-value="draft"
           locked
           :legacy-category="
@@ -152,6 +154,7 @@ const props = defineProps({
 const emit = defineEmits(['saved'])
 const show = defineModel({ type: Boolean, default: false })
 const draft = reactive({ typeChoices: [], placeChoices: [] })
+const buyerCriteria = ref(null)
 const saving = ref(false)
 const error = ref('')
 const propertyCriteria = computed(() =>
@@ -241,6 +244,17 @@ async function save() {
   ) {
     error.value = __('International category and country are required.')
     return
+  }
+  if (propertyCriteria.value) {
+    const policyError =
+      buyerCriteria.value?.validateForSave() ||
+      (!buyerCriteria.value
+        ? __('Reload Buyer field settings before saving.')
+        : '')
+    if (policyError) {
+      error.value = policyError
+      return
+    }
   }
   saving.value = true
   try {

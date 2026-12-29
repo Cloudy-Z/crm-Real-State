@@ -68,6 +68,7 @@
 
         <div class="rounded-lg bg-surface-gray-1 p-3">
           <BuyerRequirementCriteria
+            :persisted="Boolean(interestId)"
             :model-value="draft"
             :finishing-types="filterOptions.finishingTypes"
             @update:model-value="applyCriteria"

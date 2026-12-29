@@ -557,7 +557,7 @@ import {
   isTranslatable,
 } from '@/utils'
 import { getView } from '@/utils/view'
-import { createUnitTypeSettings, ownerIntakePayload, syncUnitProject, unitFormTabs } from '@/utils/unitIntake'
+import { createUnitTypeSettings, ownerIntakePayload, syncUnitProject, unitFormTabs, unitIntakeStage, unitLayoutPolicy, unitPolicyValidation } from '@/utils/unitIntake'
 import { renderFieldLayoutDialog } from '@/utils/renderFieldLayoutDialog'
 import {
   DEAL_RENT,
@@ -1908,30 +1908,39 @@ async function addOwnerProperty(action = null) {
   const lead = props.leadId
   const client_request_id = window.crypto.randomUUID()
   const typeState = reactive({ settings: null, pending: false, error: '' })
-  const typeSettings = createUnitTypeSettings(call, typeState)
+  const typeSettings = createUnitTypeSettings(call, typeState, { context: 'Owner', inventoryType: 'Resale' })
   let intakeTabs = []
+  const intakeOptions = data => ({ ownerIntake: true, isNew: true, progressive: true,
+    typeSettings: typeSettings.current(data), schema: typeSettings.schema(data) })
   const values = await renderFieldLayoutDialog({
     title: __('Add Owner Property'), doctype: 'Real Estate Unit', size: '5xl',
     defaults: { owner_lead: lead, inventory_type: 'Resale', area_uom: 'Sq M', over_type: 'Net',
       listing_purpose: OWNER_INTENT_LISTING_PURPOSE[doc.value.owner_intent] || 'For Sale', pricing_method: 'Owner Price' },
     transformTabs: (tabs, data) => {
       intakeTabs = tabs
-      return unitFormTabs(tabs, data, { ownerIntake: true, typeSettings: typeSettings.current(data) })
+      return unitFormTabs(tabs, data, intakeOptions(data))
     },
+    getFieldPolicy: (tabs, data) => unitLayoutPolicy(tabs, data, intakeOptions(data)),
+    dependencyState: typeState,
+    onRetry: data => typeSettings.retry(data),
+    getGuidance: data => unitIntakeStage(data, intakeOptions(data)),
     onChange: (data, previous) => Promise.all([
       typeSettings.update(data), syncUnitProject(data, previous, call),
     ]),
     submitLabel: __('Create Owner Unit'),
     onSubmit: async (data) => {
-      const unit_data = ownerIntakePayload(data, { tabs: intakeTabs, typeSettings: typeSettings.current(data) })
+      if (typeState.pending || !typeSettings.schema(data)) throw new Error(__('Retry property form settings before saving.'))
+      const failures = unitPolicyValidation(intakeTabs, data, intakeOptions(data))
+      if (failures.length) throw new Error(failures.join('; '))
+      const unit_data = ownerIntakePayload(data, { tabs: intakeTabs, ...intakeOptions(data) })
       if (action?.name) {
         await call('real_estate_crm_customs.owner_workflow.submit_owner_action', {
-          lead, payload: { action_name: action.name, unit_data, pricing_method: data.pricing_method },
+          lead, payload: { action_name: action.name, unit_data, pricing_method: unit_data.pricing_method },
           expected_modified: action.modified, client_request_id,
         })
       } else {
         await call('real_estate_crm_customs.owner_workflow.create_owner_unit', {
-          lead, unit_data, pricing_method: data.pricing_method, client_request_id,
+          lead, unit_data, pricing_method: unit_data.pricing_method, client_request_id,
         })
       }
     },

@@ -9,6 +9,7 @@
       <div class="flex h-[calc(100vh_-_8rem)] bg-surface-menu-bar">
         <div
           class="flex flex-col m-1 rounded-l-lg w-56 shrink-0 bg-surface-menu-bar overflow-y-auto"
+          :class="{ 'hidden sm:flex': isControlPanel }"
         >
           <template v-for="(tab, i) in tabs" :key="tab.label">
             <div v-if="!tab.hideLabel && i != 0" class="mx-1 mb-0.5 mt-[5px]" />
@@ -35,7 +36,28 @@
             </nav>
           </template>
         </div>
-        <div class="flex flex-col flex-1 overflow-y-auto bg-surface-modal">
+        <div
+          class="flex min-w-0 flex-col flex-1 overflow-y-auto bg-surface-modal"
+        >
+          <label
+            v-if="isControlPanel"
+            class="m-4 mb-0 block space-y-1 text-xs text-ink-gray-5 sm:hidden"
+          >
+            <span>{{ __('Settings page') }}</span>
+            <select
+              :value="activeSettingsPage"
+              class="min-h-8 w-full rounded border border-outline-gray-2 bg-surface-gray-2 px-2 text-sm"
+              @change="activeSettingsPage = $event.target.value"
+            >
+              <option
+                v-for="item in tabs.flatMap((tab) => tab.items)"
+                :key="item.label"
+                :value="item.label"
+              >
+                {{ item.label }}
+              </option>
+            </select>
+          </label>
           <component :is="activeTab.component" v-if="activeTab" />
         </div>
       </div>
@@ -70,6 +92,7 @@ import CalendarSettings from '@/components/Settings/CalendarSettings.vue'
 import HomeActions from '@/components/Settings/HomeActions.vue'
 import GeneralSettings from '@/components/Settings/GeneralSettings.vue'
 import DashboardSettings from '@/components/Settings/DashboardSettings.vue'
+import RealEstateControlPanel from '@/components/Settings/RealEstateControlPanel.vue'
 import EmailTemplatePage from '@/components/Settings/EmailTemplate/EmailTemplatePage.vue'
 import TelephonyPage from '@/components/Settings/Telephony/TelephonyPage.vue'
 import EmailConfig from '@/components/Settings/EmailConfig.vue'
@@ -207,9 +230,16 @@ const tabs = computed(() => {
           label: __('Home Actions'),
           component: markRaw(HomeActions),
           icon: 'home',
+          condition: () => isManager(),
+        },
+        {
+          label: __('Real Estate Control Panel'),
+          component: markRaw(RealEstateControlPanel),
+          icon: 'sliders',
+          condition: () => isManager() || user.value.name === 'Administrator',
         },
       ],
-      condition: () => isManager(),
+      condition: () => isManager() || user.value.name === 'Administrator',
     },
     {
       label: __('Integrations', null, 'FCRM'),
@@ -254,6 +284,9 @@ const tabs = computed(() => {
 })
 
 const activeTab = ref(tabs.value[0].items[0])
+const isControlPanel = computed(
+  () => activeTab.value?.component === markRaw(RealEstateControlPanel),
+)
 
 function setActiveTab(tabName) {
   activeTab.value =
@@ -265,5 +298,8 @@ function setActiveTab(tabName) {
     tabs.value[0].items[0]
 }
 
-watch(activeSettingsPage, (activePage) => setActiveTab(activePage))
+watch(activeSettingsPage, (activePage) => setActiveTab(activePage), {
+  immediate: true,
+})
+watch(tabs, () => setActiveTab(activeSettingsPage.value))
 </script>

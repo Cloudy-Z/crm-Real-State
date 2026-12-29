@@ -273,3 +273,159 @@ export function suggestionReviewAction(interest, suggestion) {
     suggested_unit: suggestion.unit,
   }
 }
+
+// Interest policies configure shared criteria, not per-type matching branches.
+export const BUYER_POLICY_FIELDS = Object.freeze({
+  developer: {
+    label: '5. Developer — optional, per destination',
+    position: 50,
+  },
+  project: {
+    label: '6. Compound / Phase — optional, linked to its actual parents',
+    position: 60,
+  },
+  finishing_type: { label: '7. Finishing Status', position: 70 },
+  delivery_date: {
+    label: '8. Delivery Date — latest acceptable',
+    position: 80,
+  },
+  min_beds: { label: '9. No. of Beds — minimum', position: 90 },
+  nanny: { label: '10. Nanny', position: 100 },
+})
+
+export function buyerPolicyParams(source = {}) {
+  const rows = typeChoicesFrom(source)
+  const specificCategories = new Set(
+    rows.filter((row) => row.unit_type).map((row) => row.unit_category),
+  )
+  // A legacy Brokerage Request is not proof of a physical Resale source.
+  const inventory =
+    source.interestCategory || source.interest_category || source.category || ''
+  const renting = (source.dealType || source.deal_type) === 'Rent'
+  const scope = source.inventorySearchScope ?? source.inventory_search_scope
+  return {
+    context: 'Interest',
+    unit_types: [...new Set(rows.map((row) => row.unit_type).filter(Boolean))],
+    unit_categories: [
+      ...new Set(
+        rows
+          .filter(
+            (row) =>
+              !row.unit_type &&
+              (!specificCategories.has(row.unit_category) || row.keep_broad),
+          )
+          .map((row) => row.unit_category)
+          .filter(Boolean),
+      ),
+    ],
+    inventory_type:
+      renting || inventory === 'Rent'
+        ? 'Resale'
+        : inventory === 'International'
+          ? 'International'
+          : scope === 'Both'
+            ? ''
+            : ['Resale', 'Primary'].includes(scope)
+              ? scope
+              : ['Resale', 'Primary'].includes(inventory)
+                ? inventory
+                : '',
+  }
+}
+
+export function buyerPolicyField(schema, key) {
+  const base = BUYER_POLICY_FIELDS[key]
+  const override = schema?.fields?.[key] || {}
+  return {
+    mode: override.mode || 'Default',
+    label:
+      override.label ||
+      (override.mode === 'Required'
+        ? base.label.replace('optional, ', '')
+        : base.label),
+    position:
+      Number(override.position) > 0 ? Number(override.position) : base.position,
+  }
+}
+
+export function buyerPolicyMissing(source, schema) {
+  const places = placeChoicesFrom(source)
+  const present = {
+    developer: places.length > 0 && places.every((row) => row.developer),
+    project: places.length > 0 && places.every((row) => row.project),
+    finishing_type: Boolean(
+      source.preferredFinishing ?? source.requested_finishing_type,
+    ),
+    delivery_date: Boolean(
+      source.preferredDeliveryDate ?? source.requested_delivery_date,
+    ),
+    min_beds:
+      normalizeMinBeds(source.minBeds ?? source.requested_min_beds) !== null,
+    nanny: (source.nanny || source.requested_nanny) === 'Required',
+  }
+  return Object.keys(BUYER_POLICY_FIELDS)
+    .filter(
+      (key) =>
+        buyerPolicyField(schema, key).mode === 'Required' && !present[key],
+    )
+    .map((key) => buyerPolicyField(schema, key).label)
+}
+
+export function hiddenBuyerCriteria(source, schema) {
+  const places = placeChoicesFrom(source)
+  const values = {
+    developer: places.some((row) => row.developer && !row.project),
+    project: places.some((row) => row.project),
+    finishing_type: Boolean(source.preferredFinishing),
+    delivery_date: Boolean(source.preferredDeliveryDate),
+    min_beds: normalizeMinBeds(source.minBeds) !== null,
+    nanny: source.nanny === 'Required',
+  }
+  return Object.keys(values).filter(
+    (key) => values[key] && buyerPolicyField(schema, key).mode === 'Hidden',
+  )
+}
+
+export function clearHiddenBuyerDraft(source, schema) {
+  const patch = {}
+  const hidden = (key) => buyerPolicyField(schema, key).mode === 'Hidden'
+  if (hidden('project') || hidden('developer')) {
+    // Keep a selected Compound's actual Developer; it is a relational parent,
+    // not a newly introduced hidden filter. Never create a cross-product.
+    patch.placeChoices = placeChoicesFrom(source).map((row) => ({
+      ...row,
+      project: hidden('project') ? '' : row.project,
+      developer:
+        hidden('developer') && (hidden('project') || !row.project)
+          ? ''
+          : row.developer,
+    }))
+  }
+  if (hidden('finishing_type')) patch.preferredFinishing = ''
+  if (hidden('delivery_date')) patch.preferredDeliveryDate = ''
+  if (hidden('min_beds')) patch.minBeds = ''
+  if (hidden('nanny')) patch.nanny = 'Any'
+  return patch
+}
+
+export function latestBuyerPolicyLoader(callEndpoint) {
+  let version = 0
+  return async (source) => {
+    const request = ++version
+    const result = await callEndpoint(
+      'real_estate_crm_customs.form_policy.get_form_schema',
+      buyerPolicyParams(source),
+    )
+    if (request !== version) return null
+    if (
+      !result ||
+      !result.fields ||
+      typeof result.revision !== 'string' ||
+      typeof result.fields !== 'object' ||
+      Array.isArray(result.fields) ||
+      !Array.isArray(result.type_settings)
+    )
+      throw new Error('Could not load Buyer field settings.')
+    return result
+  }
+}

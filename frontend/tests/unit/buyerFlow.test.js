@@ -131,6 +131,8 @@ beforeEach(() => {
   call.mockReset()
   toast.error.mockReset()
   call.mockImplementation(async (method) => {
+    if (method.endsWith('get_form_schema'))
+      return { revision: 'test-revision', fields: {}, type_settings: [] }
     if (method.endsWith('get_requirement_choice_options'))
       return {
         types: [{ name: 'APT', unit_category: 'CAT' }],
@@ -509,5 +511,224 @@ describe('Suggestion review is read-only until agent action', () => {
     expect(call.mock.calls[0][0]).toBe(
       'real_estate_crm_customs.reverse_matching.get_suggestions',
     )
+  })
+})
+
+function configureBuyerPolicy(fields, fallback = call.getMockImplementation()) {
+  call.mockImplementation((method, params) =>
+    method.endsWith('get_form_schema')
+      ? Promise.resolve({ revision: 'policy', fields, type_settings: [] })
+      : fallback(method, params),
+  )
+}
+
+describe('Buyer form policy mounted integrations', () => {
+  it('removes hidden fields from the DOM, applies order/label and clears only new-draft constraints', async () => {
+    configureBuyerPolicy({
+      finishing_type: { mode: 'Hidden' },
+      min_beds: { mode: 'Required', label: 'Bedrooms needed', position: 1 },
+    })
+    const draft = reactive({
+      interestCategory: 'Resale',
+      dealType: 'Buy',
+      typeChoices: [type],
+      placeChoices: [place],
+      preferredFinishing: 'Fully Finished',
+      minBeds: '',
+    })
+    const host = mount(
+      defineComponent({
+        setup: () => () =>
+          h(BuyerRequirementCriteria, {
+            modelValue: draft,
+            'onUpdate:modelValue': (values) => Object.assign(draft, values),
+          }),
+      }),
+    )
+    await settle()
+    expect(
+      host.querySelector('[data-buyer-policy-field="finishing_type"]'),
+    ).toBeNull()
+    expect(draft.preferredFinishing).toBe('')
+    expect(
+      host.querySelector('[data-buyer-policy-field]').dataset.buyerPolicyField,
+    ).toBe('min_beds')
+    expect(host.textContent).toContain('Bedrooms needed *')
+    expect(
+      host.querySelector('[data-buyer-policy-field="min_beds"] input').required,
+    ).toBe(false)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+  it('retains hidden saved criteria and shows their continued matching effect plus the mixed limitation', async () => {
+    configureBuyerPolicy({
+      min_beds: { mode: 'Hidden' },
+      nanny: { mode: 'Hidden' },
+    })
+    const interest = {
+      name: 'INT',
+      is_active: true,
+      workflow_status: 'Requested',
+      interest_category: 'Resale',
+      type_choices: [type, { unit_category: 'CAT', unit_type: 'OTHER' }],
+      place_choices: [place],
+      min_beds: 2,
+      nanny: 'Required',
+      requested_budget: 100,
+      budget_currency: 'EGP',
+    }
+    const host = mount(LeadUnifiedActionDialog, {
+      modelValue: true,
+      leadId: 'LEAD',
+      lead: { party_type: 'Buyer' },
+      action: {
+        action_type: 'Add Interest',
+        purpose: 'Match Requested Unit',
+        interest_rows: ['INT'],
+      },
+      context: { interest_rows: [interest] },
+    })
+    await settle()
+    expect(
+      host.querySelector('[data-buyer-policy-field="min_beds"]'),
+    ).toBeNull()
+    expect(host.textContent).toContain(
+      'Saved hidden preferences are still active in matching',
+    )
+    expect(host.textContent).toContain('Mixed types share one set of criteria')
+    button(host, 'Find Matching Units').click()
+    await settle()
+    const preview = call.mock.calls.find(([method]) =>
+      method.endsWith('get_smart_matched_units'),
+    )
+    expect(preview[1].min_beds).toBe(2)
+    expect(preview[1].nanny).toBe('Required')
+    expect(preview[1].type_choices).toHaveLength(2)
+  })
+  it('does not require configured criteria to search, but blocks final saving until they are filled', async () => {
+    configureBuyerPolicy({
+      finishing_type: { mode: 'Required', label: 'Finish preference' },
+    })
+    const interest = {
+      name: 'INT',
+      is_active: true,
+      workflow_status: 'Requested',
+      interest_category: 'Resale',
+      type_choices: [type],
+      place_choices: [place],
+      requested_budget: 100,
+      budget_currency: 'EGP',
+    }
+    const host = mount(LeadUnifiedActionDialog, {
+      modelValue: true,
+      leadId: 'LEAD',
+      lead: { party_type: 'Buyer' },
+      action: {
+        action_type: 'Add Interest',
+        purpose: 'Match Requested Unit',
+        interest_rows: ['INT'],
+        suggested_unit: 'UNIT',
+      },
+      context: { interest_rows: [interest] },
+    })
+    await settle()
+    button(host, 'Find Matching Units').click()
+    await settle()
+    expect(
+      call.mock.calls.some(([method]) =>
+        method.endsWith('get_smart_matched_units'),
+      ),
+    ).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
+    host
+      .querySelector('form')
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+    expect(toast.error).toHaveBeenCalledWith(
+      'Complete required Buyer criteria: Finish preference',
+    )
+    expect(
+      call.mock.calls.some(([method]) =>
+        method.endsWith('submit_lead_action_bundle'),
+      ),
+    ).toBe(false)
+  })
+  it('uses the same Interest schema in picker without imposing required fields on search', async () => {
+    configureBuyerPolicy({ nanny: { mode: 'Required' } })
+    mount(UnitSelectionDialog, {
+      modelValue: true,
+      leadId: 'LEAD',
+      pendingDraft: {
+        interestCategory: 'Resale',
+        dealType: 'Rent',
+        inventorySearchScope: 'Both',
+        typeChoices: [type],
+        placeChoices: [{ destination: 'D1' }],
+        nanny: 'Any',
+      },
+    })
+    await settle()
+    await settle()
+    const policy = call.mock.calls.find(([method]) =>
+      method.endsWith('get_form_schema'),
+    )
+    expect(policy[1]).toEqual({
+      context: 'Interest',
+      unit_types: ['APT'],
+      unit_categories: [],
+      inventory_type: 'Resale',
+    })
+    expect(
+      call.mock.calls.some(([method]) =>
+        method.endsWith('get_smart_matched_units'),
+      ),
+    ).toBe(true)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+  it('fails safe for final edit save and provides a retry without losing the draft', async () => {
+    const fallback = call.getMockImplementation()
+    let failed = true
+    call.mockImplementation((method, params) =>
+      method.endsWith('get_form_schema')
+        ? failed
+          ? Promise.reject(new Error('Policy offline'))
+          : Promise.resolve({ revision: 'r', fields: {}, type_settings: [] })
+        : fallback(method, params),
+    )
+    const interest = {
+      name: 'INT',
+      workflow_status: 'Requested',
+      interest_category: 'Resale',
+      type_choices: [type],
+      place_choices: [place],
+      requested_budget: 100,
+      budget_currency: 'EGP',
+    }
+    const host = mount(BuyerRequirementEditDialog, {
+      modelValue: true,
+      leadId: 'LEAD',
+      interest,
+    })
+    await settle()
+    expect(host.textContent).toContain('Policy offline')
+    host
+      .querySelector('form')
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+    expect(
+      call.mock.calls.some(([method]) =>
+        method.endsWith('update_interest_record'),
+      ),
+    ).toBe(false)
+    failed = false
+    button(host, 'Retry field settings').click()
+    await settle()
+    host
+      .querySelector('form')
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+    const update = call.mock.calls.find(([method]) =>
+      method.endsWith('update_interest_record'),
+    )
+    expect(JSON.parse(update[1].interest_data).place_choices).toEqual([place])
   })
 })

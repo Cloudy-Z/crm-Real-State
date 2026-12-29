@@ -401,6 +401,8 @@
               "
             />
             <BuyerRequirementCriteria
+              ref="buyerCriteria"
+              :persisted="Boolean(scopedInterest)"
               :model-value="draft"
               :locked="isMatchRequested"
               :legacy-category="
@@ -966,6 +968,7 @@ const props = defineProps({
 const emit = defineEmits(['submitted', 'start-call', 'cancelled'])
 const show = defineModel({ type: Boolean, default: false })
 
+const buyerCriteria = ref(null)
 const submitting = ref(false)
 const matchesLoading = ref(false)
 const matches = ref([])
@@ -1886,6 +1889,17 @@ function buildNextAction() {
 function buildInterestPayload() {
   if (!showInterestBlock.value) return null
   if (!validateInterestRequirements()) return false
+  if (hasPropertyCriteria.value) {
+    const policyError =
+      buyerCriteria.value?.validateForSave() ||
+      (!buyerCriteria.value
+        ? __('Reload Buyer field settings before saving.')
+        : '')
+    if (policyError) {
+      toast.error(policyError)
+      return false
+    }
+  }
   return {
     interest_category: draft.interestCategory,
     units: [...draft.selectedUnits],

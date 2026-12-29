@@ -119,7 +119,7 @@ export function findMissingMandatory(fields, doc, options = {}) {
       (typeof value === 'string' && value.trim() === '') ||
       (Array.isArray(value) && value.length === 0)
     ) {
-      missingFields.push(df.label || df.fieldname)
+      missingFields.push(overrides.label || df.label || df.fieldname)
     }
   }
 

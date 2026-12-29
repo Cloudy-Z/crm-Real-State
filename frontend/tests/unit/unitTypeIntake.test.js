@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createUnitTypeSettings, ownerIntakePayload, readinessLabel, syncUnitProject, unitDraftPayload, unitFormTabs, unitLayoutPolicy } from '../../src/utils/unitIntake'
+import { createUnitTypeSettings, ownerIntakePayload, readinessLabel, syncUnitProject, unitDraftPayload, unitFormTabs, unitLayoutPolicy, unitPolicyValidation, unitIntakeStage } from '../../src/utils/unitIntake'
 import { findMissingMandatory } from '../../src/utils/fieldTransforms'
 
 const keys = ['unit_category', 'inventory_type', 'physical_unit_type', 'destination', 'developer', 'project', 'finishing_type', 'delivery_date', 'unit_number', 'floor', 'number_of_floors', 'bua', 'area_uom', 'land_area', 'garden_area', 'terrace_area', 'roof_area', 'bedrooms', 'bathrooms', 'has_nanny_room', 'has_driver_room', 'has_storage_room', 'has_parking', 'status', 'owner_lead', 'pricing_method', 'listing_purpose', 'fast_selling', 'room_counts_confirmed', 'is_empty_land', 'unit_layout', 'unit_photo', 'payment_sheet', 'building_design']
@@ -13,6 +13,7 @@ const field = (key, doc, options, layout) => rendered(doc, options, layout).find
 const settings = (overrides = {}) => ({ name: 'TYPE', unit_category: 'CAT', is_active: 1, is_land: 0, can_exist_outside_compound: 0, room_counts_applicable: 1, ...overrides })
 const land = settings({ is_land: 1, can_exist_outside_compound: 1, room_counts_applicable: 0 })
 const asset = { physical_unit_type: 'TYPE', unit_category: 'CAT' }
+const schema = (rows = [land], fields = {}, revision = 'r1') => ({ revision, fields, type_settings: rows })
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes }); return { resolve, promise } }
 
 describe('type-driven Unit policy', () => {
@@ -130,12 +131,11 @@ describe('type-driven Unit policy', () => {
 
 describe('permission-aware stale-safe type settings', () => {
   it('fetches only active readable records with the exact policy fields', async () => {
-    const call = vi.fn(async () => [land])
+    const call = vi.fn(async () => schema())
     const state = createUnitTypeSettings(call)
     await state.update({ ...asset })
-    expect(call).toHaveBeenCalledWith('frappe.client.get_list', {
-      doctype: 'Real Estate Unit Type', filters: { name: 'TYPE', is_active: 1 },
-      fields: ['name', 'unit_category', 'is_active', 'is_land', 'can_exist_outside_compound', 'room_counts_applicable'], limit_page_length: 1,
+    expect(call).toHaveBeenCalledWith('real_estate_crm_customs.form_policy.get_form_schema', {
+      context: 'Unit', unit_types: ['TYPE'], unit_categories: ['CAT'], inventory_type: '',
     })
     expect(state.current(asset)).toEqual(land)
     expect(state.state.pending).toBe(false)
@@ -150,13 +150,13 @@ describe('permission-aware stale-safe type settings', () => {
     const second = state.update(doc)
     expect(doc.is_empty_land).toBe(0)
     expect(state.current(doc)).toBeNull()
-    b.resolve([settings({ name: 'NEW', room_counts_applicable: 0 })]); await second
-    a.resolve([land]); await first
+    b.resolve(schema([settings({ name: 'NEW', room_counts_applicable: 0 })])); await second
+    a.resolve(schema()); await first
     expect(state.current(doc).name).toBe('NEW')
   })
 
   it('reacts to category changes and clears only a confirmed mismatched type', async () => {
-    const state = createUnitTypeSettings(vi.fn(async () => [land]))
+    const state = createUnitTypeSettings(vi.fn(async () => schema()))
     const doc = { ...asset, is_empty_land: 1, project: 'history' }
     await state.update(doc)
     doc.unit_category = 'OTHER'
@@ -170,7 +170,7 @@ describe('permission-aware stale-safe type settings', () => {
 
   it('handles denial, no rows, inactive rows, and unmount without a privileged fallback', async () => {
     for (const response of [[], [{ ...land, is_active: 0 }]]) {
-      const state = createUnitTypeSettings(vi.fn(async () => response))
+      const state = createUnitTypeSettings(vi.fn(async () => schema(response)))
       await state.update({ ...asset })
       expect(state.current(asset)).toBeNull()
       expect(state.state.error).toContain('unavailable')
@@ -182,7 +182,170 @@ describe('permission-aware stale-safe type settings', () => {
     const pending = deferred()
     const state = createUnitTypeSettings(() => pending.promise)
     const request = state.update({ ...asset })
-    state.invalidate(); pending.resolve([land]); await request
+    state.invalidate(); pending.resolve(schema()); await request
     expect(state.current(asset)).toBeNull()
+  })
+})
+
+const policyLayout = (items) => [{ name: 'unit', sections: [{ name: 'property', columns: [
+  { name: 'core', fields: items.filter((_, i) => i % 3 === 0) },
+  { name: 'dimensions', fields: items.filter((_, i) => i % 3 === 1) },
+  { name: 'specs', fields: items.filter((_, i) => i % 3 === 2) },
+] }] }]
+
+describe('effective server form schema', () => {
+  it('uses empty arrays for global defaults and fixes the Owner physical source', async () => {
+    const call = vi.fn(async () => schema([]))
+    const state = createUnitTypeSettings(call, {}, { context: 'Owner', inventoryType: 'Resale' })
+    const doc = { inventory_type: 'Primary' }
+    await state.update(doc)
+    expect(call).toHaveBeenCalledWith('real_estate_crm_customs.form_policy.get_form_schema', { context: 'Owner', unit_types: [], unit_categories: [], inventory_type: 'Resale' })
+    expect(state.schema(doc)).toMatchObject({ fields: {}, revision: 'r1' })
+    expect(state.current(doc)).toBeNull()
+    await state.update(doc)
+    expect(call).toHaveBeenCalledOnce()
+  })
+
+  it('does not reuse stale source policy and supports explicit retry without clearing draft values', async () => {
+    const first = deferred(), second = deferred()
+    const call = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(schema([settings()], { bua: { mode: 'Required' } }, 'retry'))
+    const state = createUnitTypeSettings(call)
+    const doc = { ...asset, inventory_type: 'Primary', bua: 200, is_empty_land: 1 }
+    const a = state.update(doc)
+    doc.inventory_type = 'Resale'
+    expect(state.schema(doc)).toBeNull()
+    const b = state.update(doc)
+    second.resolve(schema([settings()], { bua: { mode: 'Optional' } }, 'resale')); await b
+    first.resolve(schema([land], { bua: { mode: 'Hidden' } }, 'primary')); await a
+    expect(state.schema(doc).revision).toBe('resale')
+    expect(doc.is_empty_land).toBe(1)
+    await state.retry(doc)
+    expect(state.schema(doc)).toBeNull()
+    expect(state.state.error).toContain('Retry')
+    expect(doc.bua).toBe(200)
+    await state.retry(doc)
+    expect(state.schema(doc).revision).toBe('retry')
+    expect(state.state.error).toBe('')
+  })
+
+  it('rejects malformed schema and ignores stale denied replies', async () => {
+    const stale = deferred()
+    const call = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValueOnce(schema([settings({ name: 'NEW' })], {}, 'new'))
+    const state = createUnitTypeSettings(call)
+    const doc = { ...asset }
+    const a = state.update(doc)
+    doc.physical_unit_type = 'NEW'; await state.update(doc)
+    stale.resolve(null); await a
+    expect(state.state.error).toBe('')
+    expect(state.schema(doc).revision).toBe('new')
+    call.mockResolvedValue({ fields: {}, type_settings: [] })
+    await state.retry(doc)
+    expect(state.state.error).toContain('unavailable')
+  })
+
+  it('applies Hidden Optional Required and Read Only without weakening any locks', () => {
+    const original = { ...asset, inventory_type: 'Resale', floor: 2, land_area: 500, fast_selling: 1, owner_lead: 'OWNER' }
+    const doc = { ...original, floor: 9, land_area: 900, bedrooms: 0, fast_selling: 0, owner_lead: '' }
+    const options = { persistedDoc: original, persistedOwner: 'OWNER', typeSettings: settings(), schema: schema([settings()], {
+      floor: { mode: 'Hidden' }, land_area: { mode: 'Read Only' }, bedrooms: { mode: 'Required', label: 'Sleeping rooms' },
+      bathrooms: { mode: 'Optional' }, owner_lead: { mode: 'Optional' }, inventory_type: { mode: 'Hidden' }, paid: { mode: 'Required' },
+    }) }
+    const custom = policyLayout([{ fieldname: 'floor', reqd: 1 }, { fieldname: 'land_area' }, { fieldname: 'bedrooms', fieldtype: 'Int' }, { fieldname: 'bathrooms', reqd: 1, mandatory_depends_on: 'eval:true' }, { fieldname: 'owner_lead' }, { fieldname: 'inventory_type', reqd: 1 }, { fieldname: 'paid', fieldtype: 'Currency' }])
+    expect(field('bedrooms', doc, options, custom)).toMatchObject({ reqd: 1, label: 'Sleeping rooms' })
+    expect(field('bathrooms', doc, options, custom)).toMatchObject({ reqd: 0, mandatory_depends_on: '' })
+    expect(field('paid', doc, options, custom).reqd).toBeUndefined()
+    expect(field('inventory_type', doc, options, custom).hidden).toBeFalsy()
+    expect(unitDraftPayload(doc, custom, options)).toMatchObject({ floor: 2, land_area: 500, owner_lead: 'OWNER', bedrooms: 0 })
+    expect(ownerIntakePayload(doc, { ...options, persistedDoc: {}, tabs: custom })).not.toHaveProperty('floor')
+    expect(original.floor).toBe(2)
+  })
+
+  it('honors label/position/column but never crosses section boundaries or mutates base layout', () => {
+    const base = JSON.stringify(tabs)
+    const options = { schema: schema([], { unit_number: { mode: 'Default', label: 'Contract identifier', column: 2, position: 5 }, floor: { mode: 'Default', column: 1, position: 15 }, fast_selling: { column: 3, position: 1 } }) }
+    const result = unitFormTabs(tabs, {}, options)
+    expect(result[0].sections[0].columns[1].fields[0]).toMatchObject({ fieldname: 'unit_number', label: 'Contract identifier' })
+    expect(result[0].sections[0].columns[0].fields.slice(0, 3).map(item => item.fieldname)).toEqual(['unit_category', 'floor', 'inventory_type'])
+    expect(result[0].sections[1].columns[0].fields[0].fieldname).toBe('fast_selling')
+    expect(JSON.stringify(tabs)).toBe(base)
+  })
+
+  it('shows explicitly Optional/Required standalone land geography but never applies modes to compound-only types', () => {
+    const overrides = { developer: { mode: 'Optional' }, project: { mode: 'Required' }, bedrooms: { mode: 'Required' }, bua: { mode: 'Required' } }
+    const options = { typeSettings: land, schema: schema([land], overrides) }
+    expect(field('project', asset, options)).toMatchObject({ reqd: 1 })
+    expect(field('project', asset, options).hidden).toBeFalsy()
+    expect(field('developer', asset, options).hidden).toBeFalsy()
+    expect(field('bedrooms', asset, options).hidden).toBe(1)
+    expect(field('bua', { ...asset, is_empty_land: 1 }, options).hidden).toBe(1)
+    expect(field('project', asset, { typeSettings: settings(), schema: schema([settings()], { project: { mode: 'Hidden' } }) }).hidden).toBeFalsy()
+  })
+
+  it('progressively reveals only new drafts and keeps new finishing/delivery defaults mandatory', () => {
+    const options = { isNew: true, progressive: true, typeSettings: settings(), schema: schema([settings()]) }
+    const noType = { inventory_type: 'Primary', unit_category: 'CAT' }
+    expect(field('physical_unit_type', noType, options).hidden).toBeFalsy()
+    expect(field('destination', noType, options).hidden).toBe(1)
+    expect(field('finishing_type', asset, options).hidden).toBe(1)
+    const located = { ...asset, inventory_type: 'Primary', destination: 'COAST' }
+    expect(field('finishing_type', located, options)).toMatchObject({ reqd: 1 })
+    expect(field('delivery_date', located, options)).toMatchObject({ reqd: 1 })
+    expect(unitIntakeStage(located, options)).toContain('Pricing may remain unset')
+    expect(field('finishing_type', {}, { progressive: true }).hidden).toBeFalsy()
+    expect(field('floor', {}, { progressive: true, isNew: true }).hidden).toBe(1)
+  })
+
+  it('does not make omitted uploads/status mandatory and honors permission/conditional locks', () => {
+    const custom = policyLayout([{ fieldname: 'building_design', reqd: 1 }, { fieldname: 'floor', reqd: 1, hidden: 1 }, { fieldname: 'land_area', read_only: 1 }, { fieldname: 'developer', read_only_depends_on: 'eval:!!doc.project' }])
+    const options = { isNew: true, typeSettings: settings(), schema: schema([settings()], { floor: { mode: 'Required' }, land_area: { mode: 'Required' }, developer: { mode: 'Optional' } }) }
+    const doc = { ...asset, project: 'P1' }
+    const policy = unitLayoutPolicy(custom, doc, options)
+    expect(policy.building_design).toMatchObject({ hidden: 1, reqd: 0 })
+    expect(policy.floor.hidden).toBe(1)
+    expect(policy.land_area.read_only).toBe(1)
+    expect(policy.developer.read_only).toBe(1)
+    expect(findMissingMandatory(custom.flatMap(tab => tab.sections.flatMap(sec => sec.columns.flatMap(col => col.fields))), doc, { propertyOverrides: policy })).toEqual([])
+  })
+
+  it('validates Required numeric values, permits floor zero and only confirmed room zero', () => {
+    const custom = policyLayout(['floor', 'number_of_floors', 'bua', 'land_area', 'bedrooms', 'bathrooms'].map(fieldname => ({ fieldname, fieldtype: fieldname.includes('area') || fieldname === 'bua' ? 'Float' : 'Int', label: fieldname })))
+    const options = { typeSettings: settings(), schema: schema([settings()], Object.fromEntries(['floor', 'number_of_floors', 'bua', 'land_area', 'bedrooms', 'bathrooms'].map(key => [key, { mode: 'Required' }]))) }
+    const doc = { ...asset, floor: 0, number_of_floors: 1, bua: 100, land_area: 200, bedrooms: 1, bathrooms: 1 }
+    expect(unitPolicyValidation(custom, doc, options)).toEqual([])
+    expect(unitPolicyValidation(custom, { ...doc, bedrooms: 0 }, options)).toEqual(['bedrooms: confirm the room counts when entering zero'])
+    expect(unitPolicyValidation(custom, { ...doc, bedrooms: 0, bathrooms: 0, room_counts_confirmed: 1 }, options)).toEqual([])
+    expect(unitPolicyValidation(custom, { ...doc, bua: 0 }, options)).toEqual(['bua: enter a positive number'])
+    expect(unitPolicyValidation(custom, { ...doc, bedrooms: '' }, options)).toEqual(['bedrooms: enter zero or a positive number'])
+    expect(unitPolicyValidation(custom, { ...doc, number_of_floors: -1 }, options)).toEqual(['number_of_floors: enter a positive number'])
+    expect(unitPolicyValidation(custom, { ...doc, floor: Number.NaN }, options)).toEqual(['floor: enter zero or a positive number'])
+    expect(unitPolicyValidation(custom, { ...doc, bedrooms: 1.5 }, options)).toEqual(['bedrooms: enter a whole number'])
+    expect(unitPolicyValidation(custom, { ...doc, is_empty_land: 1 }, { ...options, typeSettings: land })).toEqual([])
+  })
+})
+
+describe('intake integrity regressions', () => {
+  it('uses configured labels in metadata-based missing-field copy and excludes policy-hidden inputs', () => {
+    const custom = [{ fieldname: 'bua', label: 'BUA' }, { fieldname: 'bedrooms', label: 'Bedrooms', reqd: 1 }]
+    const options = { typeSettings: settings(), schema: schema([settings()], { bua: { mode: 'Required', label: 'Built area' }, bedrooms: { mode: 'Hidden', label: 'Sleeping rooms' } }) }
+    const layout = policyLayout(custom)
+    expect(findMissingMandatory(custom, asset, { propertyOverrides: unitLayoutPolicy(layout, asset, options) })).toEqual(['Built area'])
+  })
+
+  it('requires finishing and delivery on new drafts, waives only finishing on confirmed empty land', () => {
+    const custom = policyLayout([{ fieldname: 'finishing_type', label: 'Finishing' }, { fieldname: 'delivery_date', label: 'Delivery' }])
+    const options = { isNew: true, typeSettings: land, schema: schema() }
+    expect(findMissingMandatory(rendered(asset, options, custom), asset)).toEqual(['Finishing', 'Delivery'])
+    const empty = { ...asset, is_empty_land: 1 }
+    expect(findMissingMandatory(rendered(empty, options, custom), empty)).toEqual(['Delivery'])
+  })
+
+  it('never keeps changed permission-read-only geography, but keeps project-derived parents for a new selected project', () => {
+    const permission = policyLayout([{ fieldname: 'destination', read_only: 1 }, { fieldname: 'developer', read_only: 1 }])
+    const doc = { project: 'P2', destination: 'NEW', developer: 'NEWDEV' }
+    const original = { project: 'P1', destination: 'OLD', developer: 'OLDDEV' }
+    expect(unitDraftPayload(doc, permission, { persistedDoc: original })).toMatchObject({ destination: 'OLD', developer: 'OLDDEV' })
+    const derived = policyLayout([{ fieldname: 'destination', read_only_depends_on: 'eval:!!doc.project' }, { fieldname: 'developer', read_only_depends_on: 'eval:!!doc.project' }])
+    expect(unitDraftPayload(doc, derived, { persistedDoc: original })).toMatchObject({ destination: 'NEW', developer: 'NEWDEV' })
+    expect(unitDraftPayload(doc, derived, { persistedDoc: original, typeSettings: settings(), schema: schema([settings()], { developer: { mode: 'Read Only' } }) }).developer).toBe('OLDDEV')
   })
 })

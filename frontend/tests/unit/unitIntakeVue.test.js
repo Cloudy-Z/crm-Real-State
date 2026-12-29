@@ -4,11 +4,11 @@ import { createApp, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import FieldLayout from '../../src/components/FieldLayout/FieldLayout.vue'
 import FieldLayoutDialog from '../../src/components/Modals/FieldLayoutDialog.vue'
 import RealEstateForm from '../../src/pages/RealEstateForm.vue'
-import { createUnitTypeSettings, ownerIntakePayload, unitFormTabs } from '../../src/utils/unitIntake'
+import { createUnitTypeSettings, ownerIntakePayload, unitFormTabs, unitLayoutPolicy, unitPolicyValidation } from '../../src/utils/unitIntake'
 import { findMissingMandatory } from '../../src/utils/fieldTransforms'
 import { realEstateEntityByDoctype } from '../../src/utils/realEstate'
 
-const mocks = vi.hoisted(() => ({ call: vi.fn(), save: vi.fn(), insert: vi.fn(), reload: vi.fn(), canWrite: true, resource: null, layout: null, route: null }))
+const mocks = vi.hoisted(() => ({ call: vi.fn(), save: vi.fn(), insert: vi.fn(), reload: vi.fn(), canWrite: true, resource: null, layout: null, route: null, manager: false, user: {}, openPanel: vi.fn() }))
 vi.mock('frappe-ui', async () => {
   const { defineComponent, h, reactive } = await import('vue')
   const control = defineComponent({
@@ -43,7 +43,7 @@ vi.mock('../../src/utils/index.js', async () => {
   const { evaluateDependsOnValue } = await import('../../src/utils/expressions')
   return { evaluateDependsOnValue, getFormat: () => '', isNull: value => value == null || value === '', interpolateTemplate: value => value }
 })
-vi.mock('../../src/stores/users', () => ({ usersStore: () => ({ users: { data: { crmUsers: [] } }, getUser: () => ({}), isManager: () => false }) }))
+vi.mock('../../src/stores/users', () => ({ usersStore: () => ({ users: { data: { crmUsers: [] } }, getUser: () => mocks.user, isManager: () => mocks.manager }) }))
 vi.mock('../../src/stores/meta', () => ({ getMeta: () => ({ doctypesMeta: {}, getFormattedPercent: (fn, doc) => doc[fn], getFormattedFloat: (fn, doc) => doc[fn], getFormattedCurrency: (fn, doc) => doc[fn] }) }))
 vi.mock('../../src/data/document', () => ({ useDocument: () => ({
   document: mocks.resource,
@@ -54,6 +54,7 @@ vi.mock('../../src/data/document', () => ({ useDocument: () => ({
   triggerOnChange: async (key, value) => { mocks.resource.doc[key] = value }, triggerButton: vi.fn(), triggerOnRowAdd: vi.fn(), triggerOnRowRemove: vi.fn(),
 }) }))
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route, useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }))
+vi.mock('../../src/utils/realEstateControlPanel', () => ({ openRealEstateControlPanel: mocks.openPanel }))
 vi.mock('../../src/composables/settings', () => ({ isMobileView: false }))
 vi.mock('../../src/composables/document', () => ({ createDocument: vi.fn() }))
 vi.mock('../../src/components/Controls/Link.vue', async () => {
@@ -84,6 +85,7 @@ vi.mock('../../src/components/DeleteLinkedDocModal.vue', () => ({ default: { tem
 vi.mock('../../src/components/ErrorPage.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('../../src/components/LayoutHeader.vue', () => ({ default: { template: '<header><slot name="left-header" /><slot name="right-header" /></header>' } }))
 
+const schema = (fields = {}, rows = [type], revision = 'r1') => ({ revision, fields, type_settings: rows })
 const type = { name: 'LAND', unit_category: 'CAT', is_active: 1, is_land: 1, can_exist_outside_compound: 1, room_counts_applicable: 0 }
 const field = (fieldname, fieldtype = 'Data', extra = {}) => ({ fieldname, fieldtype, label: fieldname, ...extra })
 const layout = () => [{ name: 'unit', sections: [
@@ -112,11 +114,11 @@ const input = (host, key) => host.querySelector(`[data-name="${key}"] input`)
 const button = (host, label) => [...host.querySelectorAll('button')].find(node => node.textContent === label)
 beforeEach(() => {
   mocks.call.mockReset(); mocks.save.mockReset(); mocks.insert.mockReset(); mocks.reload.mockReset()
-  mocks.canWrite = true; mocks.layout = layout()
+  mocks.canWrite = true; mocks.manager = false; mocks.user = {}; mocks.openPanel.mockReset(); mocks.layout = layout()
   mocks.route = { meta: { realEstate: realEstateEntityByDoctype('Real Estate Unit') }, query: {} }
   mocks.resource = reactive({ doc: { name: 'UNIT', physical_unit_type: 'LAND', unit_category: 'CAT', owner_lead: 'OWNER', inventory_type: 'Resale', is_empty_land: 0, project: '', developer: '', bedrooms: 3, bua: 100, fast_selling: 1, land_area: 200 }, originalDoc: {}, fieldPropertyOverrides: {}, fieldPolicyOverrides: {}, save: { loading: false, submit: mocks.save }, reload: mocks.reload })
   mocks.resource.originalDoc = { ...mocks.resource.doc }
-  mocks.call.mockImplementation(async method => method === 'frappe.client.get_list' ? [type] : {})
+  mocks.call.mockImplementation(async method => method === 'real_estate_crm_customs.form_policy.get_form_schema' ? schema() : {})
 })
 afterEach(() => { for (const { app, host } of mounted.splice(0)) { app.unmount(); host.remove() } })
 
@@ -160,7 +162,7 @@ describe('Owner Add Property Quick Entry Vue path', () => {
     const submit = vi.fn(data => ownerIntakePayload(data, { tabs: mocks.layout, typeSettings: state.current(data) }))
     const host = mount(FieldLayoutDialog, {
       title: 'Add Property', doctype: 'Real Estate Unit', tabs: mocks.layout,
-      defaults: { owner_lead: 'OWNER', inventory_type: 'Resale', physical_unit_type: 'LAND', unit_category: 'CAT', is_empty_land: 0, bedrooms: 99, project: 'STALE', fast_selling: 1 },
+      defaults: { unit_number: '1', finishing_type: 'Core & Shell', delivery_date: '2027-01-01', area_uom: 'Sq M', pricing_method: 'Owner Price', destination: 'COAST', owner_lead: 'OWNER', inventory_type: 'Resale', physical_unit_type: 'LAND', unit_category: 'CAT', is_empty_land: 0, bedrooms: 99, project: 'STALE', fast_selling: 1 },
       transformTabs: (tabs, doc) => unitFormTabs(tabs, doc, { ownerIntake: true, typeSettings: state.current(doc) }),
       onChange: doc => state.update(doc), onSubmit: submit, submitLabel: 'Create Unit',
     })
@@ -185,7 +187,7 @@ describe('Owner Add Property Quick Entry Vue path', () => {
     expect(button(host, 'Submit').disabled).toBe(true)
     button(host, 'Submit').click()
     expect(submit).not.toHaveBeenCalled()
-    finish([type]); await settle()
+    finish(schema()); await settle()
     expect(button(host, 'Submit').disabled).toBe(false)
   })
 })
@@ -204,7 +206,7 @@ describe('generic Unit Vue path', () => {
     const params = { fieldname: { ...mocks.resource.doc } }
     mocks.save.mock.calls[0][1].beforeSubmit(params)
     expect(params.fieldname).toMatchObject({ bedrooms: 3, bua: 100, owner_lead: 'OWNER', is_empty_land: true })
-    expect(mocks.call).toHaveBeenCalledWith('frappe.client.get_list', expect.objectContaining({ filters: { name: 'LAND', is_active: 1 } }))
+    expect(mocks.call).toHaveBeenCalledWith('real_estate_crm_customs.form_policy.get_form_schema', { context: 'Unit', unit_types: ['LAND'], unit_categories: ['CAT'], inventory_type: 'Resale' })
   })
 
   it('preserves saved linked land location and keeps layout attachment editable after confirmation', async () => {
@@ -221,5 +223,136 @@ describe('generic Unit Vue path', () => {
     expect(button(host, 'Save').disabled).toBe(true)
     expect(input(host, 'is_empty_land').disabled).toBe(true)
     expect(host.querySelector('[data-name="building_design"] .cursor-pointer')).toBeNull()
+  })
+})
+
+describe('live schema in actual Frappe field controls', () => {
+  it('renames and reorders fields in real columns, removes Hidden from DOM and locks Read Only against Form Scripts', async () => {
+    const normal = { ...type, is_land: 0, can_exist_outside_compound: 1, room_counts_applicable: 1 }
+    const fields = { bedrooms: { mode: 'Hidden' }, land_area: { mode: 'Required', label: 'Plot size', column: 1, position: 5 }, bua: { mode: 'Read Only', label: 'Measured size' }, fast_selling: { mode: 'Hidden' } }
+    mocks.call.mockImplementation(async method => method.endsWith('get_form_schema') ? schema(fields, [normal]) : {})
+    mocks.resource.fieldPropertyOverrides = { bedrooms: { hidden: false, reqd: true }, bua: { read_only: false }, fast_selling: { hidden: false } }
+    const host = mount(RealEstateForm, { recordId: 'UNIT' }); await settle()
+    expect(input(host, 'bedrooms')).toBeNull()
+    expect(host.querySelector('[data-name="fast_selling"]')).toBeNull()
+    expect(host.textContent).toContain('Plot size')
+    expect(host.textContent).toContain('Measured size')
+    expect(input(host, 'bua').disabled).toBe(true)
+    expect(host.querySelector('[data-name="location"] [data-name="land_area"]')).not.toBeNull()
+    mocks.resource.doc.bua = 999; mocks.resource.doc.bedrooms = 999
+    button(host, 'Save').click(); await settle()
+    const params = { fieldname: { ...mocks.resource.doc } }
+    mocks.save.mock.calls[0][1].beforeSubmit(params)
+    expect(params.fieldname).toMatchObject({ bua: 100, bedrooms: 3 })
+  })
+
+  it('shows schema failure and retry without losing values or permitting Save', async () => {
+    mocks.call.mockRejectedValueOnce(new Error('PermissionError'))
+    const host = mount(RealEstateForm, { recordId: 'UNIT' }); await settle()
+    expect(button(host, 'Save').disabled).toBe(true)
+    expect(host.textContent).toContain('your entered values are preserved')
+    expect(mocks.resource.doc.land_area).toBe(200)
+    button(host, 'Retry form settings').click(); await settle()
+    expect(button(host, 'Save').disabled).toBe(false)
+    expect(mocks.resource.doc.land_area).toBe(200)
+    expect(input(host, 'bedrooms')).toBeNull()
+  })
+
+  it('reveals only draft classification then location then property details and excludes omitted mandatory uploads', async () => {
+    const normal = { ...type, is_land: 0, can_exist_outside_compound: 1, room_counts_applicable: 1 }
+    mocks.call.mockImplementation(async (method, args) => method.endsWith('get_form_schema') ? schema({}, args.unit_types.length ? [normal] : []) : {})
+    mocks.layout[0].sections[1].columns[0].fields.find(item => item.fieldname === 'building_design').reqd = 1
+    const host = mount(RealEstateForm, { recordId: 'new' }); await settle()
+    expect(input(host, 'unit_category')).not.toBeNull()
+    expect(input(host, 'physical_unit_type')).toBeNull()
+    expect(input(host, 'unit_number')).toBeNull()
+    Object.assign(mocks.resource.doc, { unit_category: 'CAT', physical_unit_type: 'LAND' }); await settle()
+    expect(input(host, 'physical_unit_type')).not.toBeNull()
+    expect(input(host, 'unit_number')).toBeNull()
+    Object.assign(mocks.resource.doc, { destination: 'COAST', unit_number: 'C1', finishing_type: 'Core & Shell', delivery_date: '2027-01-01' }); await settle()
+    expect(input(host, 'unit_number')).not.toBeNull()
+    expect(host.querySelector('[data-name="building_design"]')).toBeNull()
+    expect(mocks.resource.fieldPolicyOverrides.building_design).toMatchObject({ hidden: 1, reqd: 0 })
+    button(host, 'Create').click(); await settle()
+    expect(mocks.insert).toHaveBeenCalledOnce()
+    expect(mocks.insert.mock.calls[0][0].doc).not.toHaveProperty('building_design')
+  })
+
+  it('validates required dimensions and confirmed room zero before actual Unit save', async () => {
+    const normal = { ...type, is_land: 0, can_exist_outside_compound: 1, room_counts_applicable: 1 }
+    mocks.call.mockImplementation(async method => method.endsWith('get_form_schema') ? schema({ bedrooms: { mode: 'Required', label: 'Sleeping rooms' }, land_area: { mode: 'Required', label: 'Plot area' } }, [normal]) : {})
+    const host = mount(RealEstateForm, { recordId: 'UNIT' }); await settle()
+    mocks.resource.doc.bedrooms = 0; mocks.resource.doc.land_area = 0
+    button(host, 'Save').click(); await settle()
+    expect(mocks.save).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('Plot area: enter a positive number')
+    expect(host.textContent).toContain('Sleeping rooms: confirm the room counts')
+    mocks.resource.doc.room_counts_confirmed = 1; mocks.resource.doc.land_area = 100
+    button(host, 'Save').click(); await settle()
+    expect(mocks.save).toHaveBeenCalledOnce()
+  })
+
+  it('uses Owner schema in the dialog, retry blocks submit and Hidden overrides required prop without leaking payload', async () => {
+    const normal = { ...type, is_land: 0, can_exist_outside_compound: 1, room_counts_applicable: 1 }
+    mocks.call.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue(schema({ bedrooms: { mode: 'Hidden' }, bua: { mode: 'Required', label: 'Built area' } }, [normal]))
+    const loader = createUnitTypeSettings(mocks.call, reactive({}), { context: 'Owner', inventoryType: 'Resale' })
+    const options = doc => ({ ownerIntake: true, isNew: true, progressive: true, typeSettings: loader.current(doc), schema: loader.schema(doc) })
+    const submit = vi.fn(data => { const failures = unitPolicyValidation(mocks.layout, data, options(data)); if (failures.length) throw new Error(failures.join('; ')); return ownerIntakePayload(data, { tabs: mocks.layout, ...options(data) }) })
+    const host = mount(FieldLayoutDialog, {
+      doctype: 'Real Estate Unit', tabs: mocks.layout, required: ['bedrooms'],
+      defaults: { owner_lead: 'OWNER', inventory_type: 'Resale', unit_category: 'CAT', physical_unit_type: 'LAND', destination: 'COAST', unit_number: 'C2', finishing_type: 'Core & Shell', bua: 100, bedrooms: 999 },
+      transformTabs: (tabs, doc) => unitFormTabs(tabs, doc, options(doc)), getFieldPolicy: (tabs, doc) => unitLayoutPolicy(tabs, doc, options(doc)),
+      dependencyState: loader.state, onChange: doc => loader.update(doc), onRetry: doc => loader.retry(doc), onSubmit: submit,
+    })
+    await settle()
+    expect(button(host, 'Submit').disabled).toBe(true)
+    button(host, 'Retry form settings').click(); await settle()
+    expect(button(host, 'Submit').disabled).toBe(false)
+    expect(input(host, 'bedrooms')).toBeNull()
+    expect(host.textContent).toContain('Built area')
+    button(host, 'Submit').click(); await settle()
+    expect(submit).toHaveBeenCalledOnce()
+    expect(submit.mock.results[0].value).not.toHaveProperty('bedrooms')
+    expect(submit.mock.results[0].value.bua).toBe(100)
+    expect(mocks.call).toHaveBeenCalledWith('real_estate_crm_customs.form_policy.get_form_schema', { context: 'Owner', unit_types: ['LAND'], unit_categories: ['CAT'], inventory_type: 'Resale' })
+  })
+
+  it('adds a saved Unit Type shortcut for managers/Administrator only and never a draft or Unit shortcut', async () => {
+    mocks.route.meta.realEstate = realEstateEntityByDoctype('Real Estate Unit Type')
+    mocks.manager = true
+    const host = mount(RealEstateForm, { recordId: 'TYPE' }); await settle()
+    const shortcut = button(host, 'Configure popup fields')
+    expect(shortcut.type).toBe('button')
+    shortcut.click(); expect(mocks.openPanel).toHaveBeenCalledWith('UNIT')
+    mocks.manager = false; mocks.user = { name: 'Administrator' }
+    const admin = mount(RealEstateForm, { recordId: 'TYPE' }); await settle()
+    expect(button(admin, 'Configure popup fields')).toBeDefined()
+    mocks.user = {}
+    const agent = mount(RealEstateForm, { recordId: 'TYPE' }); await settle()
+    expect(button(agent, 'Configure popup fields')).toBeUndefined()
+    mocks.manager = true
+    const draft = mount(RealEstateForm, { recordId: 'new' }); await settle()
+    expect(button(draft, 'Configure popup fields')).toBeUndefined()
+    mocks.route.meta.realEstate = realEstateEntityByDoctype('Real Estate Unit')
+    const unit = mount(RealEstateForm, { recordId: 'UNIT' }); await settle()
+    expect(button(unit, 'Configure popup fields')).toBeUndefined()
+  })
+})
+
+describe('rapid schema changes in the Unit page', () => {
+  it('blocks Save immediately on inventory source change and ignores the late old policy', async () => {
+    const flights = []
+    const normal = { ...type, is_land: 0, can_exist_outside_compound: 1, room_counts_applicable: 1 }
+    mocks.call.mockImplementation(method => method.endsWith('get_form_schema') ? new Promise(resolve => flights.push(resolve)) : Promise.resolve({}))
+    const host = mount(RealEstateForm, { recordId: 'UNIT' }); await nextTick()
+    expect(button(host, 'Save').disabled).toBe(true)
+    mocks.resource.doc.inventory_type = 'Primary'; await nextTick()
+    expect(flights).toHaveLength(2)
+    flights[1](schema({ bedrooms: { mode: 'Hidden' } }, [normal], 'primary')); await settle()
+    expect(button(host, 'Save').disabled).toBe(false)
+    expect(input(host, 'bedrooms')).toBeNull()
+    flights[0](schema({ bedrooms: { mode: 'Required' } }, [normal], 'resale')); await settle()
+    expect(input(host, 'bedrooms')).toBeNull()
+    expect(button(host, 'Save').disabled).toBe(false)
   })
 })

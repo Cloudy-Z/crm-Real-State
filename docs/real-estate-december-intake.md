@@ -4,6 +4,12 @@ The December working tree implements linked Buyer criteria, unpriced Unit intake
 
 Read the [backend contract and editable diagrams](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/README.md), [Smart Match guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/SMART_MATCH.md) and [acceptance checklist](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/acceptance.md). Hidden/disabled controls are convenience; server validation is authoritative. No public website or publishing work is included.
 
+## Configure fields without a rebuild
+
+Use **Settings → Customization → Real Estate Control Panel** or **Configure popup fields** on an existing Unit Type. A manager can find a field, set supported overrides, preview, copy and review before activation. [Manager instructions and examples](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/CRM_CONTROL_PANEL.md) explain the server-approved modes, inherited values and one-revision restore. The orders described below are defaults. The first release needs backend migration and portal assets; later configuration changes do not.
+
+`components/Settings/RealEstateControlPanel.vue` uses the manager API. `utils/realEstateControlPanel.js` opens the settings page and tracks the selection. New Unit and Owner forms progressively disclose classification, location and details through `utils/unitIntake.js`. `utils/buyerCriteria.js` requests the shared Interest policy for `BuyerRequirementCriteria.vue` in actions, edits and search. Wait for the current lookup and retry on errors. Never trust a stale response after a type change. Unchanged historical constraints remain meaningful even when their controls are hidden. Search can run before mandatory answers, but final submission must pass the server checks.
+
 ## Agent screens and shared components
 
 | Surface | Current behavior | Main source under `frontend/src` |
@@ -29,7 +35,7 @@ The general Unit form shows workflow-controlled Availability Status. Owner Add P
 
 The Unit Type master answers three independent questions. `can_exist_outside_compound` permits a standalone address, `room_counts_applicable` controls room data, and `is_land` permits the agent to confirm empty land. Never infer these from a translated label, a missing Compound, or zero rooms. Destination remains required. Gas stations and schools can be standalone without receiving the land exemption.
 
-For standalone land, hide Developer and Compound on new intake. Keep a saved Compound link visible. Hide room details for non-room types. Land also omits floors, garden, roof, terrace, storage and parking. Only an explicit **Confirmed Empty Land** (`is_empty_land`) on a land type removes the need for BUA, finishing and layout. Enter a positive land area for commercial readiness. Resolve conflicting building or room values before confirming; do not clear historical data automatically. Unconfirmed land still needs finishing and a layout for the respective gates.
+For standalone land, hide Developer and Compound on new intake by default. A manager can explicitly request the applicable location fields. Keep a saved Compound link visible. Hide room details for non-room types. Land also omits floors, garden, roof, terrace, storage and parking. Only an explicit **Confirmed Empty Land** (`is_empty_land`) on a land type removes the need for BUA, finishing and layout. Enter a positive land area for commercial readiness. Resolve conflicting building or room values before confirming; do not clear historical data automatically. Unconfirmed land still needs finishing and a layout for the respective gates.
 
 Use the backend layouts, not a second hard-coded form. `unitIntake.js` checks active type settings, filters fields and protects the submitted copy. Test rapid category and type changes on both `Lead.vue` and `RealEstateForm.vue`: stale replies must not restore a cleared parent or make a hidden draft mandatory. Do not turn an unreadable master into a waiver. The document controls appear on saved Units; Owner cards show commercial and packet gaps separately.
 

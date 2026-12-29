@@ -134,77 +134,131 @@
             </button>
           </div>
         </div>
-        <div class="space-y-2 md:col-span-2">
+        <div
+          v-for="key in visiblePolicyKeys"
+          :key="key"
+          :data-buyer-policy-field="key"
+          :style="{ order: field(key).position }"
+          :class="[
+            'space-y-2',
+            ['developer', 'project'].includes(key) ? 'md:col-span-2' : '',
+          ]"
+        >
           <p class="criteria-label">
-            {{ __('5. Developer — optional, per destination') }}
+            {{ __(field(key).label)
+            }}{{ field(key).mode === 'Required' ? ' *' : '' }}
           </p>
-          <div
-            v-for="destination in destinations"
-            :key="destination"
-            class="flex flex-wrap items-center gap-2"
-          >
-            <span class="text-xs">{{ destination }}</span>
-            <select
-              :value="''"
-              class="criteria-input flex-1"
-              :aria-label="__('Add developer in {0}', [destination])"
-              @change="addDeveloper(destination, $event)"
+          <template v-if="key === 'developer' || key === 'project'">
+            <div
+              v-for="destination in destinations"
+              :key="destination"
+              class="flex flex-wrap items-center gap-2"
             >
-              <option value="">
-                {{ __('Add developer or leave destination open') }}
-              </option>
-              <option
-                v-for="developer in options.developers.filter(
-                  (item) => item.destination === destination,
-                )"
-                :key="developer.name"
-                :value="developer.name"
+              <span class="text-xs">{{ destination }}</span>
+              <select
+                :value="''"
+                class="criteria-input flex-1"
+                :aria-label="
+                  key === 'developer'
+                    ? __('Add developer in {0}', [destination])
+                    : __('Add compound in {0}', [destination])
+                "
+                @change="
+                  key === 'developer'
+                    ? addDeveloper(destination, $event)
+                    : addProject(destination, $event)
+                "
               >
-                {{ developer.name }}
-              </option>
-            </select>
-            <button
-              type="button"
-              class="text-xs underline"
-              @click="addOpenDestination(destination)"
+                <option value="">
+                  {{
+                    key === 'developer'
+                      ? __('Add developer or leave destination open')
+                      : __('Add Compound / Phase')
+                  }}
+                </option>
+                <template v-if="key === 'developer'">
+                  <option
+                    v-for="developer in options.developers.filter(
+                      (item) => item.destination === destination,
+                    )"
+                    :key="developer.name"
+                    :value="developer.name"
+                  >
+                    {{ developer.name }}
+                  </option>
+                </template>
+                <template v-else>
+                  <option
+                    v-for="project in projectsFor(destination)"
+                    :key="project.name"
+                    :value="project.name"
+                  >
+                    {{ project.name
+                    }}{{
+                      project.record_type === 'Phase'
+                        ? ` (${project.parent_compound})`
+                        : ''
+                    }}
+                  </option>
+                </template>
+              </select>
+              <button
+                v-if="key === 'developer'"
+                type="button"
+                class="text-xs underline"
+                @click="addOpenDestination(destination)"
+              >
+                {{ __('Also accept anywhere here') }}
+              </button>
+            </div>
+          </template>
+          <select
+            v-else-if="key === 'finishing_type'"
+            :aria-label="__(field(key).label)"
+            :value="modelValue.preferredFinishing"
+            class="criteria-input w-full"
+            @change="update({ preferredFinishing: $event.target.value })"
+          >
+            <option value="">{{ __('Any') }}</option>
+            <option
+              v-for="finishing in finishingTypes"
+              :key="finishing"
+              :value="finishing"
             >
-              {{ __('Also accept anywhere here') }}
-            </button>
-          </div>
+              {{ __(finishing) }}
+            </option>
+          </select>
+          <input
+            v-else-if="key === 'delivery_date'"
+            :aria-label="__(field(key).label)"
+            type="date"
+            class="criteria-input w-full"
+            :value="modelValue.preferredDeliveryDate"
+            @input="update({ preferredDeliveryDate: $event.target.value })"
+          />
+          <input
+            v-else-if="key === 'min_beds'"
+            :aria-label="__(field(key).label)"
+            type="number"
+            min="0"
+            step="1"
+            class="criteria-input w-full"
+            :value="modelValue.minBeds"
+            :placeholder="__('Any; zero is allowed')"
+            @input="update({ minBeds: $event.target.value })"
+          />
+          <select
+            v-else-if="key === 'nanny'"
+            :aria-label="__(field(key).label)"
+            class="criteria-input w-full"
+            :value="modelValue.nanny || 'Any'"
+            @change="update({ nanny: $event.target.value })"
+          >
+            <option value="Any">{{ __('Any') }}</option>
+            <option value="Required">{{ __('Required') }}</option>
+          </select>
         </div>
-        <div class="space-y-2 md:col-span-2">
-          <p class="criteria-label">
-            {{
-              __('6. Compound / Phase — optional, linked to its actual parents')
-            }}
-          </p>
-          <div
-            v-for="destination in destinations"
-            :key="destination"
-            class="flex items-center gap-2"
-          >
-            <span class="text-xs">{{ destination }}</span>
-            <select
-              :value="''"
-              class="criteria-input flex-1"
-              :aria-label="__('Add compound in {0}', [destination])"
-              @change="addProject(destination, $event)"
-            >
-              <option value="">{{ __('Add Compound / Phase') }}</option>
-              <option
-                v-for="project in projectsFor(destination)"
-                :key="project.name"
-                :value="project.name"
-              >
-                {{ project.name
-                }}{{
-                  project.record_type === 'Phase'
-                    ? ` (${project.parent_compound})`
-                    : ''
-                }}
-              </option>
-            </select>
-          </div>
+        <div class="space-y-2 md:col-span-2" style="order: 1000">
           <div class="flex flex-wrap gap-2">
             <button
               v-for="(choice, index) in placeChoices"
@@ -232,56 +286,44 @@
               )
             }}
           </p>
+          <p v-if="mixedCriteria" class="text-xs text-ink-amber-3">
+            {{
+              __(
+                'Mixed types share one set of criteria. Hidden or Required applies only when every alternative agrees; conflicting labels and order inherit defaults. Split requirements to use different criteria for different types or places.',
+              )
+            }}
+          </p>
+          <p v-if="preservedHidden.length" class="text-xs text-ink-amber-3">
+            {{
+              __(
+                'Saved hidden preferences are still active in matching and will be retained. Change classification and explicitly clear them if they no longer apply.',
+              )
+            }}
+          </p>
+          <button
+            v-if="preservedHidden.length && classificationChanged"
+            type="button"
+            class="text-xs underline"
+            @click="update(clearHiddenBuyerDraft(modelValue, policy))"
+          >
+            {{
+              __(
+                'Explicitly clear hidden preferences for the changed classification',
+              )
+            }}
+          </button>
         </div>
-        <label class="criteria-label">
-          {{ __('7. Finishing Status') }}
-          <select
-            :value="modelValue.preferredFinishing"
-            class="criteria-input"
-            @change="update({ preferredFinishing: $event.target.value })"
-          >
-            <option value="">{{ __('Any') }}</option>
-            <option
-              v-for="finishing in finishingTypes"
-              :key="finishing"
-              :value="finishing"
-            >
-              {{ __(finishing) }}
-            </option>
-          </select>
-        </label>
-        <label class="criteria-label"
-          >{{ __('8. Delivery Date — latest acceptable')
-          }}<input
-            type="date"
-            class="criteria-input"
-            :value="modelValue.preferredDeliveryDate"
-            @input="update({ preferredDeliveryDate: $event.target.value })"
-        /></label>
-        <label class="criteria-label"
-          >{{ __('9. No. of Beds — minimum')
-          }}<input
-            type="number"
-            min="0"
-            step="1"
-            class="criteria-input"
-            :value="modelValue.minBeds"
-            :placeholder="__('Any; zero is allowed')"
-            @input="update({ minBeds: $event.target.value })"
-        /></label>
-        <label class="criteria-label"
-          >{{ __('10. Nanny')
-          }}<select
-            class="criteria-input"
-            :value="modelValue.nanny || 'Any'"
-            @change="update({ nanny: $event.target.value })"
-          >
-            <option value="Any">{{ __('Any') }}</option>
-            <option value="Required">{{ __('Required') }}</option>
-          </select></label
-        >
       </template>
     </div>
+    <p v-if="policyLoading" class="text-xs text-ink-gray-5">
+      {{ __('Loading Buyer field settings…') }}
+    </p>
+    <p v-if="policyError" role="alert" class="text-xs text-ink-red-3">
+      {{ policyError }}
+      <button type="button" class="underline" @click="loadPolicy">
+        {{ __('Retry field settings') }}
+      </button>
+    </p>
     <p v-if="loading" class="text-xs text-ink-gray-5">
       {{ __('Loading linked choices…') }}
     </p>
@@ -300,6 +342,13 @@ import {
   removeDestination,
   buyerInventoryLabel,
   latestChoiceLoader,
+  BUYER_POLICY_FIELDS,
+  buyerPolicyParams,
+  buyerPolicyField,
+  buyerPolicyMissing,
+  clearHiddenBuyerDraft,
+  hiddenBuyerCriteria,
+  latestBuyerPolicyLoader,
 } from '@/utils/buyerCriteria'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { call } from 'frappe-ui'
@@ -308,6 +357,7 @@ const props = defineProps({
   modelValue: { type: Object, required: true },
   locked: { type: Boolean, default: false },
   legacyCategory: { type: String, default: '' },
+  persisted: { type: Boolean, default: false },
   finishingTypes: {
     type: Array,
     default: () => [
@@ -319,6 +369,86 @@ const props = defineProps({
   },
 })
 const emit = defineEmits(['update:modelValue'])
+const policy = ref({ fields: {}, type_settings: [] })
+const policyLoading = ref(true)
+const policyError = ref('')
+const policyReady = ref(false)
+const initialClassification = ref(null)
+const classificationChanged = computed(
+  () =>
+    initialClassification.value !== null &&
+    JSON.stringify(buyerPolicyParams(props.modelValue)) !==
+      initialClassification.value,
+)
+const preservedHidden = computed(() =>
+  props.persisted ? hiddenBuyerCriteria(props.modelValue, policy.value) : [],
+)
+const mixedCriteria = computed(() => {
+  const params = buyerPolicyParams(props.modelValue)
+  return (
+    params.unit_types.length + params.unit_categories.length > 1 ||
+    params.unit_categories.length > 0 ||
+    policy.value.type_settings.length > 1
+  )
+})
+const field = (key) => buyerPolicyField(policy.value, key)
+const visiblePolicyKeys = computed(() =>
+  Object.keys(BUYER_POLICY_FIELDS)
+    .filter((key) => field(key).mode !== 'Hidden')
+    .sort((a, b) => field(a).position - field(b).position),
+)
+const policyLoad = latestBuyerPolicyLoader(call)
+let policyVersion = 0
+async function loadPolicy() {
+  const request = ++policyVersion
+  policyLoading.value = true
+  policyReady.value = false
+  policyError.value = ''
+  policy.value = { fields: {}, type_settings: [] }
+  try {
+    const result = await policyLoad(props.modelValue)
+    if (!result || request !== policyVersion) return
+    policy.value = result
+    if (initialClassification.value === null)
+      initialClassification.value = JSON.stringify(
+        buyerPolicyParams(props.modelValue),
+      )
+    policyReady.value = true
+    if (!props.persisted) {
+      const patch = clearHiddenBuyerDraft(props.modelValue, result)
+      if (
+        Object.entries(patch).some(
+          ([key, value]) =>
+            JSON.stringify(props.modelValue[key]) !== JSON.stringify(value),
+        )
+      )
+        update(patch)
+    }
+  } catch (err) {
+    if (request === policyVersion)
+      policyError.value =
+        err.messages?.[0] ||
+        err.message ||
+        __('Could not load Buyer field settings. Retry before saving.')
+  } finally {
+    if (request === policyVersion) policyLoading.value = false
+  }
+}
+function validateForSave() {
+  if (!propertyCriteria.value) return ''
+  if (!policyReady.value || policyLoading.value || policyError.value)
+    return __(
+      'Reload Buyer field settings before saving. Your draft is retained.',
+    )
+  const missing = buyerPolicyMissing(props.modelValue, policy.value)
+  return missing.length
+    ? __('Complete required Buyer criteria: {0}', [
+        missing.map((label) => __(label)).join(', '),
+      ])
+    : ''
+}
+defineExpose({ validateForSave, loadPolicy })
+
 const options = ref({ types: [], developers: [], projects: [] })
 const loading = ref(false)
 const error = ref('')
@@ -518,7 +648,11 @@ watch(
   },
   { immediate: true },
 )
+watch(() => JSON.stringify(buyerPolicyParams(props.modelValue)), loadPolicy, {
+  immediate: true,
+})
 onBeforeUnmount(() => {
+  policyVersion += 1
   version += 1
 })
 </script>

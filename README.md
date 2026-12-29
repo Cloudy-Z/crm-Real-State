@@ -23,6 +23,8 @@
 
 ## Real-estate fork documentation
 
+**Managers:** [Configure the popup for each Unit Type](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/CRM_CONTROL_PANEL.md) in Settings → Customization → Real Estate Control Panel. The same editor opens from a saved Unit Type.
+
 This fork supplies the `/crm` portal for the v16 real-estate custom app. Read the [portal agent guide](AGENTS.md) and the [system technical guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/TECHNICAL_GUIDE.md). The [December Buyer and Unit handoff](docs/real-estate-december-intake.md) describes the implemented working-tree contract: linked alternatives, three-column type-aware Unit forms, optional prices, locked Owner intake and internal suggestions. The private checklist distinguishes confirmed empty land, future Building Design and delivery-day Unit Pictures. Commercial readiness is independent of optional private packet media; no public website or publishing work is included. See [Smart Match](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/SMART_MATCH.md) and [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md) for current matching rules and actual checks/deployment status.
 
 ## Frappe CRM
