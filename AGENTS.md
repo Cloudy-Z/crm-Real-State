@@ -1,5 +1,14 @@
 # CRM — Project Context
 
+### Enhanced pre-release · 30 December 2026
+
+Use the paired `enhanced-pre-release` branches. Start with [the branch handoff](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/enhanced-pre-release/docs/ENHANCED_PRE_RELEASE.md) and its acceptance checklist. These rules supersede earlier December examples. Do not push these changes to `main` or `develop` or deploy without separate authorization.
+
+- Runtime market policy comes from `market_policy.py`, the Settings Single and the same version-locked publication API as form rules. New domestic purchases default to Both. Keep historic scope and each selected Unit’s actual source. Use active Buyer + Unit + transaction for identity. Saved matching criteria are locked; edit before matching. Finish a request only by explicit choice.
+- `delivery_policy.py` and `MonthPicker.vue` use `YYYY-MM` and indexed month projections. Preserve historic full dates. Never parse a contract signature as a delivery month. Default to manager-confirmed handover. Forecast alone is not readiness.
+- Offer preparation is not dispatch. Confirm through `confirm_lead_offer_sent`; keep both linked calendars and Unit showing rows synchronized. Matched is an active stage. Prior wins never outrank active work.
+- Owner defaults do not override Sale/Rent choices. Verify evidence explicitly. Per-side approval, shared legal proof and the physical lock are separate. Reservation cancels stale Unit tasks; release reconciles them. A lease release hold requires Owner reconfirmation and has no grace period.
+
 ## What this project is
 
 Frappe CRM frontend. Vue 3 + frappe-ui. The backend is Frappe Python. Scripts in
@@ -67,7 +76,7 @@ yarn test:run      # single run
 yarn test          # watch mode
 ```
 
-- Run the full suite before release; actual December counts/results are in backend [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md). Do not reuse October totals.
+- Run the full suite before release; actual December counts/results are in backend [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/enhanced-pre-release/docs/RELEASE_VALIDATION.md). Do not reuse October totals.
 - Location: `frontend/tests/unit/`
 - Mostly pure utility tests; `autocompleteFormSafety.test.js` mounts components (Vue plugin enabled in Vitest)
 - Add tests in `tests/unit/` when adding pure logic to `src/utils/`
@@ -116,7 +125,7 @@ Snapshot: December implementation, reviewed 29 December 2026, backend `main` and
 
 ### 29 December: manager-configured popups
 
-Read the [Control Panel operator and API guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/CRM_CONTROL_PANEL.md) first. The sections below describe the **baseline**, not a second source of mandatory, order or label rules. Managers edit a safe catalog in CRM Settings or from a saved Unit Type. Never add a per-type switch by translated name, expose a script editor, write settings directly, or reset manager layouts on migration. One published revision is shared across users. Scope order is Global → Category → Type, general then exact inventory, Unit then Owner at each level. Interest is a separate shared context for discovery, requirement edit and Smart Match. Require agreement across alternative types before hiding or requiring a shared criterion.
+Read the [Control Panel operator and API guide](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/enhanced-pre-release/docs/CRM_CONTROL_PANEL.md) first. The sections below describe the **baseline**, not a second source of mandatory, order or label rules. Managers edit a safe catalog in CRM Settings or from a saved Unit Type. Never add a per-type switch by translated name, expose a script editor, write settings directly, or reset manager layouts on migration. One published revision is shared across users. Scope order is Global → Category → Type, general then exact inventory, Unit then Owner at each level. Interest is a separate shared context for discovery, requirement edit and Smart Match. Require agreement across alternative types before hiding or requiring a shared criterion.
 
 Use `components/Settings/RealEstateControlPanel.vue` and `utils/realEstateControlPanel.js` for the manager editor and shortcut. Reuse `utils/unitIntake.js` and `utils/buyerCriteria.js` for runtime fields. Reject obsolete replies, expose failed loads with retry, and exclude new hidden inputs from validation and payloads without erasing saved values. Do not require a complete request for a Smart Match search. Validate Buyer actions on final submit and keep backend enforcement authoritative. Test all four entry points and a manager/agent role switch.
 
@@ -126,9 +135,9 @@ Keep Buyer’s ten ordered criteria separate from the three physical columns. Th
 
 Use the active Unit Type’s `is_land`, `room_counts_applicable` and `can_exist_outside_compound` independently. Do not infer vacancy. Only explicit `is_empty_land` on valid land permits missing finishing and layout. Require positive land area for commercial use, preserve stored project links and never silently erase historic fields. Keep Destination and issued SKU protections.
 
-Recheck `packet_ready` separately from `ready`. Layout is required except on confirmed empty land. Require a Payment Sheet when outstanding and use the site date: Building Design before delivery, Unit Pictures starting on delivery day, even for empty land. Never publish or serialize private File URLs through readiness. Use `unitIntake.js` for field policy and payloads on both entry paths. Reject stale master responses. Keep `building_design` in the private field-scoped uploader alongside `unit_layout`, `unit_photo` and `payment_sheet`. The back end validates the actual File. Test narrow screens and switching types before submitting.
+Recheck `packet_ready` separately from `ready`. Layout is required except on confirmed empty land. Require a Payment Sheet when outstanding and use the site date: Building Design until handover, Unit Pictures when Ready to Move, even for empty land. Never publish or serialize private File URLs through readiness. Use `unitIntake.js` for field policy and payloads on both entry paths. Reject stale master responses. Keep `building_design` in the private field-scoped uploader alongside `unit_layout`, `unit_photo` and `payment_sheet`. The back end validates the actual File. Test narrow screens and switching types before submitting.
 
-Read the [portal handoff](docs/real-estate-december-intake.md), [backend contract](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/proposals/2026-12-buyer-unit-intake/README.md), [Smart Match](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/SMART_MATCH.md) and [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/main/docs/RELEASE_VALIDATION.md). Buyer alternatives are linked child rows, not arrays in scalar Links. A physical Unit has one type/location. Fast Selling is Unit-only; Investor is Buyer-only.
+Read the [portal handoff](docs/real-estate-december-intake.md), [backend contract](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/enhanced-pre-release/docs/proposals/2026-12-buyer-unit-intake/README.md), [Smart Match](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/enhanced-pre-release/docs/SMART_MATCH.md) and [release validation](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/enhanced-pre-release/docs/RELEASE_VALIDATION.md). Buyer alternatives are linked child rows, not arrays in scalar Links. A physical Unit has one type/location. Fast Selling is Unit-only; Investor is Buyer-only.
 
 Owner intake fixes current Owner and Resale source; assigned Owner cannot be changed/cleared by ordinary updates. Both price paths may save unpriced. Owner Price waits on **Price Decision — Collect Owner Price** when figures are absent. Owner approval, live commercial readiness and optional private packet completeness are separate. Primary/historical stock also passes commercial readiness. Missing packet layout/sheet/photo/design and Unknown installments do not block otherwise valid internal matching. No public property website, feed or publishing work is included. Suggestions remain candidates reviewed through Match Requested Unit and final atomic submit; they do not create offers/Interests automatically.
 
