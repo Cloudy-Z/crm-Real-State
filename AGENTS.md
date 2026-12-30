@@ -4,6 +4,7 @@
 
 Use the paired `enhanced-pre-release` branches. Start with [the branch handoff](https://github.com/Cloudy-Z/crm-Real-State-Customs/blob/enhanced-pre-release/docs/ENHANCED_PRE_RELEASE.md) and its acceptance checklist. These rules supersede earlier December examples. Do not push these changes to `main` or `develop` or deploy without separate authorization.
 
+- For this Frappe v16 branch, keep `frappe = ">=16.0.0-dev,<17.0.0"` under `[tool.bench.frappe-dependencies]` in the root `pyproject.toml`. Check it after upstream merges: Frappe Cloud rejects a prerelease upper bound. Run `bench validate-dependencies` on the test bench.
 - Runtime market policy comes from `market_policy.py`, the Settings Single and the same version-locked publication API as form rules. New domestic purchases default to Both. Keep historic scope and each selected Unit’s actual source. Use active Buyer + Unit + transaction for identity. Saved matching criteria are locked; edit before matching. Finish a request only by explicit choice.
 - `delivery_policy.py` and `MonthPicker.vue` use `YYYY-MM` and indexed month projections. Preserve historic full dates. Never parse a contract signature as a delivery month. Default to manager-confirmed handover. Forecast alone is not readiness.
 - Offer preparation is not dispatch. Confirm through `confirm_lead_offer_sent`; keep both linked calendars and Unit showing rows synchronized. Matched is an active stage. Prior wins never outrank active work.

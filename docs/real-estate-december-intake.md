@@ -78,6 +78,8 @@ Keep legal and packet evidence separate. Files must be distinct, valid private F
 
 ## Fresh v16 installation and Owner save compatibility
 
+**Frappe Cloud version check:** The CRM app declares `frappe = ">=16.0.0-dev,<17.0.0"` in the root `pyproject.toml`. A prerelease upper bound can invalidate the range before installation starts. If Cloud rejects the old range, select the latest `enhanced-pre-release` revision of `crm-Real-State` and retry the failed operation. No SQL or site reset is required. See [Frappe Cloud app versioning](https://docs.frappe.io/cloud/custom-apps/app-versioning/versioning).
+
 Portal `crm/install.py` adds only missing Email Template fields; v16 core already provides `reference_doctype`. Do not recreate it as a custom field. Owner actions retain timestamp synchronization around nested Unit/Owner Lead rollup saves to avoid `TimestampMismatch`. Actual real-site pass results and limits are in the shared validation record.
 
 ## Maintenance and release verification
