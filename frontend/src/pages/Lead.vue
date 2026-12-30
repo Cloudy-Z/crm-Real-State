@@ -519,6 +519,7 @@
   />
 </template>
 <script setup>
+import { isDeliveryMonth } from '@/utils/deliveryMonth'
 import DeleteLinkedDocModal from '@/components/DeleteLinkedDocModal.vue'
 import ErrorPage from '@/components/ErrorPage.vue'
 import Icon from '@/components/Icon.vue'
@@ -565,7 +566,6 @@ import {
   canRentCategory,
   compoundFilters,
   isPropertyRequirement,
-  isIsoCalendarDate,
   isValidCurrencyAmount,
   normalizeDealType,
   requirementDialogDependencies,
@@ -1049,10 +1049,10 @@ function openUnifiedCancellation(action) {
 async function handleUnifiedActionSubmitted(result, payload) {
   updateLeadActionState(result)
   await reloadActionWeb()
-  if (result?.dispatch?.whatsapp_url) {
-    toast.success(
-      __('Offer recorded and WhatsApp opened with the unit details.'),
-    )
+  if (result?.prepared) {
+    toast.info(__('WhatsApp offer prepared, not Sent. Send it in WhatsApp and explicitly confirm.'))
+  } else if (result?.action?.dispatch_status === 'Sent') {
+    toast.success(__('Offer marked Sent by your explicit confirmation; delivery and viewing are not verified.'))
   } else if (result?.event) {
     toast.success(__('Action scheduled and linked to the Lead Event view.'))
   } else {
@@ -1077,7 +1077,7 @@ function selectInterestUnits(
   { interest = '', currentUnit = '', criteria = {}, multiple = true } = {},
 ) {
   if (interestUnitResolver.value) interestUnitResolver.value(null)
-  const snapshot = requestSnapshot(criteria)
+  const snapshot = requestSnapshot({ ...criteria, ...(interest ? { name: interest, interest_category: category } : {}) })
   interestUnitCategory.value = category
   interestUnitInterest.value = interest || ''
   interestUnitCurrent.value = currentUnit || ''
@@ -1202,8 +1202,8 @@ function requestInterestFields(category, { editing = false, defaults = {} } = {}
     ...budgetFields,
     {
       fieldname: 'preferred_delivery_date',
-      fieldtype: 'Date',
-      label: __('Preferred Delivery Date'),
+      fieldtype: 'Data',
+      label: __('Latest Acceptable Delivery Month'),
     },
     {
       fieldname: 'inventory_search_scope',
@@ -1311,8 +1311,8 @@ function validateRequirementAmounts(values, category) {
     if (!isValidCurrencyAmount(values[field], { required: inventory && field === requiredField }))
       throw new Error(__('Budget amounts must be zero or positive.'))
   }
-  if (values.preferred_delivery_date && !isIsoCalendarDate(values.preferred_delivery_date))
-    throw new Error(__('Select a valid delivery date.'))
+  if (values.preferred_delivery_date && !isDeliveryMonth(values.preferred_delivery_date))
+    throw new Error(__('Select a valid delivery month (YYYY-MM).'))
   if (amountFields.some((field) => values[field] !== null && values[field] !== undefined && values[field] !== '') && !values.budget_currency)
     throw new Error(__('Select Budget Currency or configure FCRM Settings currency.'))
 }
@@ -1361,7 +1361,7 @@ async function collectInventoryInterestRequirements(category, defaults = {}) {
       ...(normalizeDealType(values.deal_type, category) === DEAL_RENT
         ? []
         : [{ fieldname: 'inventory_search_scope', fieldtype: 'Select', label: __('Inventory Search Scope'), options: '\nResale\nPrimary\nBoth' }]),
-      { fieldname: 'preferred_delivery_date', fieldtype: 'Date', label: __('Preferred Delivery Date') },
+      { fieldname: 'preferred_delivery_date', fieldtype: 'Data', label: __('Latest Acceptable Delivery Month') },
       { fieldname: 'preferred_developer', fieldtype: 'Link', label: __('Preferred Developer'), options: 'Property Developer' },
       { fieldname: 'preferred_compound', fieldtype: 'Link', label: __('Preferred Compound'), options: 'Real Estate Project', link_filters: compoundFilters(values.preferred_destination, values.preferred_developer) },
       { fieldname: 'preferred_finishing_type', fieldtype: 'Select', label: __('Preferred Finishing'), options: `\n${finishing.join('\n')}` },
@@ -1708,6 +1708,19 @@ async function runOwnerWorkflowAction(action) {
 }
 
 async function ownerActionDialogValues(action) {
+  let ownerUnit = null
+  if (action.unit) {
+    try { ownerUnit = await call('frappe.client.get', { doctype: 'Real Estate Unit', name: action.unit }) }
+    catch (err) { toast.error(err.messages?.[0] || __('Cannot load the current Owner Unit.')); return null }
+  }
+  const sale = ownerUnit?.listing_purpose !== 'For Rent'
+  const rent = ['For Rent', 'For Sale or Rent'].includes(ownerUnit?.listing_purpose)
+  const purposeDefaults = ownerUnit ? {listing_purpose: ownerUnit.listing_purpose} : {}
+  const repriceFields = ownerUnit ? [
+    ...(sale ? [{fieldname:'reprice_sale', fieldtype:'Check', label:__('Reprice Sale'), depends_on:"eval:doc.outcome == 'Re-price'"}] : []),
+    ...(rent ? [{fieldname:'reprice_rent', fieldtype:'Check', label:__('Reprice Rent'), depends_on:"eval:doc.outcome == 'Re-price'"}] : []),
+  ] : []
+  const purposeFields = ownerUnit ? [{ fieldname: 'listing_purpose', fieldtype: 'Select', label: __('Available for'), read_only: 1, default: ownerUnit.listing_purpose }] : []
   const common = [
     {
       fieldname: 'result_note',
@@ -1719,8 +1732,9 @@ async function ownerActionDialogValues(action) {
   if (action.action_type === 'Call') {
     if (action.purpose === 'Availability Verification') {
       return renderFieldLayoutDialog({
-        title: __('Availability Verification'),
+        title: __('Availability Verification'), defaults: purposeDefaults,
         fields: [
+          ...purposeFields, ...repriceFields,
           {
             fieldname: 'outcome', fieldtype: 'Select', label: __('Availability Result'), reqd: 1,
             options: 'Still Available\nReview Documents\nTemporarily Unavailable\nRe-price\nWithdrawn\nSold Elsewhere',
@@ -1729,14 +1743,15 @@ async function ownerActionDialogValues(action) {
             fieldname: 'next_verification_due', fieldtype: 'Date', label: __('Next Verification Date'),
             depends_on: "eval:doc.outcome == 'Temporarily Unavailable'",
           },
-          { fieldname: 'updated_monthly_rent', fieldtype: 'Currency', label: __('Updated Monthly Rent') },
-          { fieldname: 'updated_daily_rent', fieldtype: 'Currency', label: __('Updated Daily Rent') },
-          { fieldname: 'updated_over_price', fieldtype: 'Currency', label: __('Updated Over Price') },
+          ...(rent ? [{ fieldname: 'updated_monthly_rent', fieldtype: 'Currency', label: __('Updated Monthly Rent') },
+          { fieldname: 'updated_daily_rent', fieldtype: 'Currency', label: __('Updated Daily Rent') }] : []),
+          ...(sale ? [{ fieldname: 'updated_over_price', fieldtype: 'Currency', label: __('Updated Over Price') }] : []),
           ...common,
         ],
         submitLabel: __('Record Verification'),
       }).then((values) => values && ({
         ...values,
+        ...(values.outcome === 'Re-price' ? { reprice_sides: [...(values.reprice_sale ? ['Buy'] : []), ...(values.reprice_rent ? ['Rent'] : [])] } : {}),
         updated_prices: {
           over_price: values.updated_over_price,
           rental_monthly_rate: values.updated_monthly_rent,
@@ -1748,6 +1763,7 @@ async function ownerActionDialogValues(action) {
     return renderFieldLayoutDialog({
       title: initial ? __('Call and Qualify Owner') : __('Owner Follow-up Call'),
       fields: [
+          ...purposeFields,
         {
           fieldname: 'contact_result', fieldtype: 'Select', label: __('Call Result'), reqd: 1,
           options: 'Answered\nNo Answer\nWrong Number\nInvalid / Disconnected',
@@ -1766,6 +1782,7 @@ async function ownerActionDialogValues(action) {
     return renderFieldLayoutDialog({
       title: __('Owner Explore Meeting'),
       fields: [
+          ...purposeFields,
         { fieldname: 'outcome', fieldtype: 'Select', label: __('Meeting Result'), reqd: 1, options: 'Completed\nCancelled\nRescheduled' },
         ...common,
       ],
@@ -1774,11 +1791,12 @@ async function ownerActionDialogValues(action) {
   }
   if (action.action_type === 'Agent Pricing') {
     return renderFieldLayoutDialog({
-      title: __('Agent Pricing Proposal'),
+      title: __('Agent Pricing Proposal'), defaults: purposeDefaults,
       fields: [
-        { fieldname: 'proposed_over_price', fieldtype: 'Currency', label: __('Proposed Over Price') },
-        { fieldname: 'proposed_monthly_rent', fieldtype: 'Currency', label: __('Proposed Monthly Rent') },
-        { fieldname: 'proposed_daily_rent', fieldtype: 'Currency', label: __('Proposed Daily Rent') },
+          ...purposeFields,
+        ...(sale ? [{ fieldname: 'proposed_over_price', fieldtype: 'Currency', label: __('Proposed Over Price') }] : []),
+        ...(rent ? [{ fieldname: 'proposed_monthly_rent', fieldtype: 'Currency', label: __('Proposed Monthly Rent') },
+        { fieldname: 'proposed_daily_rent', fieldtype: 'Currency', label: __('Proposed Daily Rent') }] : []),
         { fieldname: 'pricing_basis', fieldtype: 'Small Text', label: __('Comparable Units and Pricing Basis'), reqd: 1 },
         ...common,
       ],
@@ -1795,20 +1813,23 @@ async function ownerActionDialogValues(action) {
   if (action.action_type === 'Price Decision') {
     return renderFieldLayoutDialog({
       title: action.purpose === 'Collect Owner Price' ? __('Collect Owner Price') : __('Owner Price Decision'),
-      defaults: action.purpose === 'Collect Owner Price' ? { outcome: 'Owner Set Price' } : {},
+      defaults: { ...purposeDefaults, ...(action.purpose === 'Collect Owner Price' ? { outcome: 'Owner Set Price' } : {}) },
       fields: [
+          ...purposeFields,
         { fieldname: 'outcome', fieldtype: 'Select', label: __('Owner Decision'), reqd: 1, options: action.purpose === 'Collect Owner Price' ? 'Owner Set Price\nRe-price\nDeclined' : 'Accepted\nOwner Set Price\nRe-price\nDeclined' },
-        ...[ ['paid','Paid'], ['remaining','Remaining'], ['paid_maintenance','Paid Maintenance'], ['remaining_maintenance','Remaining Maintenance'] ].map(([fieldname, label]) => ({ fieldname, fieldtype: 'Currency', label: __(label), depends_on: "eval:doc.outcome == 'Owner Set Price'" })),
-        { fieldname: 'over_type', fieldtype: 'Select', label: __('Over Type'), options: '\nNet\nGross', depends_on: "eval:doc.outcome == 'Owner Set Price'" },
-        { fieldname: 'maintenance_included', fieldtype: 'Check', label: __('Include Paid Maintenance in Down Payment'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
-        { fieldname: 'owner_over_price', fieldtype: 'Currency', label: __('Owner Over Price'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
-        { fieldname: 'owner_monthly_rent', fieldtype: 'Currency', label: __('Owner Monthly Rent'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
-        { fieldname: 'owner_daily_rent', fieldtype: 'Currency', label: __('Owner Daily Rent'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
+        ...repriceFields,
+        ...(sale ? [ ['paid','Paid'], ['remaining','Remaining'], ['paid_maintenance','Paid Maintenance'], ['remaining_maintenance','Remaining Maintenance'] ].map(([fieldname, label]) => ({ fieldname, fieldtype: 'Currency', label: __(label), depends_on: "eval:doc.outcome == 'Owner Set Price'" })) : []),
+        ...(sale ? [{ fieldname: 'over_type', fieldtype: 'Select', label: __('Over Type'), options: '\nNet\nGross', depends_on: "eval:doc.outcome == 'Owner Set Price'" }] : []),
+        ...(sale ? [{ fieldname: 'maintenance_included', fieldtype: 'Check', label: __('Include Paid Maintenance in Down Payment'), depends_on: "eval:doc.outcome == 'Owner Set Price'" }] : []),
+        ...(sale ? [{ fieldname: 'owner_over_price', fieldtype: 'Currency', label: __('Owner Over Price'), depends_on: "eval:doc.outcome == 'Owner Set Price'" }] : []),
+        ...(rent ? [{ fieldname: 'owner_monthly_rent', fieldtype: 'Currency', label: __('Owner Monthly Rent'), depends_on: "eval:doc.outcome == 'Owner Set Price'" },
+        { fieldname: 'owner_daily_rent', fieldtype: 'Currency', label: __('Owner Daily Rent'), depends_on: "eval:doc.outcome == 'Owner Set Price'" }] : []),
         ...common,
       ],
       submitLabel: __('Record Decision'),
     }).then((values) => values && ({
       ...values,
+      ...(values.outcome === 'Re-price' ? { reprice_sides: [...(values.reprice_sale ? ['Buy'] : []), ...(values.reprice_rent ? ['Rent'] : [])] } : {}),
       owner_prices: {
         paid: values.paid, remaining: values.remaining, over_type: values.over_type,
         paid_maintenance: values.paid_maintenance, remaining_maintenance: values.remaining_maintenance,
@@ -1832,13 +1853,17 @@ async function ownerActionDialogValues(action) {
       title: __('Owner Documents and Listing Agreement'),
       defaults: {
         ownership_document: ownership.document_type, ownership_document_status: ownership.document_status || 'Received',
-        ownership_document_file: ownership.file, owner_id_document_status: identity.document_status || 'Received',
+        ownership_received_on: ownership.received_on, owner_id_received_on: identity.received_on, ownership_document_file: ownership.file, owner_id_document_status: identity.document_status || 'Received',
         owner_id_document_file: identity.file,
         ...Object.fromEntries(['listing_agreement_type', 'listing_agreement_reference', 'listing_agreement_signed_on', 'listing_agreement_expires_on', 'listing_commission_percent', 'listing_agreement_file'].map(key => [key, saved[key]])),
       },
       fields: [
+          ...purposeFields,
         { fieldname: 'ownership_document', fieldtype: 'Select', label: __('Ownership Proof'), reqd: 1, options: 'Ownership Contract\nTitle Deed / Registration' },
         { fieldname: 'ownership_document_status', fieldtype: 'Select', label: __('Ownership Proof Status'), reqd: 1, options: 'Received\nVerified' },
+        { fieldname: 'ownership_received_on', fieldtype: 'Date', label: __('Ownership Evidence Received On'), reqd: 1 },
+        { fieldname: 'owner_id_received_on', fieldtype: 'Date', label: __('Owner ID Received On'), reqd: 1 },
+        { fieldname: 'verify_evidence', fieldtype: 'Check', label: __('I have verified the Owner proof, ID and signed agreement') },
         { fieldname: 'ownership_document_file', fieldtype: 'Attach', label: __('Ownership Proof File'), private: true },
         { fieldname: 'owner_id_document_status', fieldtype: 'Select', label: __('Owner ID / Passport Status'), reqd: 1, options: 'Received\nVerified' },
         { fieldname: 'owner_id_document_file', fieldtype: 'Attach', label: __('Owner ID / Passport File'), private: true },
@@ -1856,8 +1881,8 @@ async function ownerActionDialogValues(action) {
         ...values,
         owner_documents: [
           ...(saved.owner_documents || []).filter(row => row !== ownership && row !== identity),
-          { document_type: values.ownership_document, document_status: values.ownership_document_status, file: values.ownership_document_file },
-          { document_type: 'Owner National ID / Passport', document_status: values.owner_id_document_status, file: values.owner_id_document_file },
+          { document_type: values.ownership_document, document_status: values.ownership_document_status, received_on: values.ownership_received_on, file: values.ownership_document_file },
+          { document_type: 'Owner National ID / Passport', document_status: values.owner_id_document_status, received_on: values.owner_id_received_on, file: values.owner_id_document_file },
         ],
     }))
   }

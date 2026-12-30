@@ -3,7 +3,7 @@ import { evaluateDependsOnValue } from './expressions'
 
 // Match by field name even when an installed custom layout moves fields.
 const intakeInput = new Set([
-  'unit_number', 'unit_category', 'physical_unit_type', 'destination', 'developer', 'project',
+  'listing_purpose', 'unit_number', 'unit_category', 'physical_unit_type', 'destination', 'developer', 'project',
   'finishing_type', 'delivery_date', 'bedrooms', 'has_nanny_room', 'floor', 'number_of_floors',
   'bua', 'area_uom', 'land_area', 'garden_area', 'roof_area', 'terrace_area', 'bathrooms',
   'has_driver_room', 'has_storage_room', 'has_parking', 'installments_status', 'room_counts_confirmed', 'is_empty_land', 'fast_selling', 'pricing_method',
@@ -13,7 +13,7 @@ const intakeInput = new Set([
 const projections = new Set(['total_at_contract', 'over_gross', 'down_payment', 'total_selling_price', 'total_maintenance'])
 const evidence = new Set(['unit_layout', 'payment_sheet', 'unit_photo', 'building_design'])
 const identities = new Set(['unit_number', 'unit_category', 'physical_unit_type', 'inventory_type', 'destination', 'owner_lead'])
-const classification = new Set(['unit_category', 'inventory_type', 'physical_unit_type', 'owner_lead'])
+const classification = new Set(['listing_purpose', 'unit_category', 'inventory_type', 'physical_unit_type', 'owner_lead'])
 const location = new Set(['destination', 'developer', 'project'])
 const modeInputs = new Set(['developer', 'project', 'floor', 'number_of_floors', 'bua', 'land_area', 'garden_area', 'roof_area', 'terrace_area', 'bedrooms', 'bathrooms', 'has_nanny_room', 'has_driver_room', 'has_storage_room', 'has_parking', 'fast_selling', 'installments_status'])
 const nonRequiredInputs = new Set(['has_nanny_room', 'has_driver_room', 'has_storage_room', 'has_parking', 'fast_selling', 'installments_status'])
@@ -51,7 +51,11 @@ export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false,
     }
     policy[key] = changes
   }
-  policy.listing_purpose = { hidden: 1 }
+  policy.listing_purpose = { hidden: 0, label: 'Available for', reqd: 1, read_only: !isNew && !ownerIntake && persistedDoc.status && persistedDoc.status !== 'Available' ? 1 : 0,
+    rent_allowed: doc.inventory_type === 'Resale' && Boolean(doc.owner_lead) && (schema?.market?.resale_rent !== false || listingPurposeSides(persistedDoc.listing_purpose).includes('Rent')) }
+  const selectedSides = listingPurposeSides(doc.listing_purpose || 'For Sale')
+  if (!selectedSides.includes('Buy')) for (const key of ['paid','remaining','over_price','over_type','maintenance_included','paid_maintenance','remaining_maintenance', ...projections]) policy[key] = { hidden: 1, reqd: 0, mandatory_depends_on: '' }
+  if (!selectedSides.includes('Rent')) for (const key of ['rental_monthly_rate','rental_daily_rate']) policy[key] = { hidden: 1, reqd: 0, mandatory_depends_on: '' }
   const hide = key => { policy[key] = { ...(policy[key] || {}), hidden: 1, reqd: 0, mandatory_depends_on: '' } }
   if (isNew || ownerIntake) {
     for (const key of ['unit_number', 'inventory_type', 'physical_unit_type', 'destination', 'finishing_type', 'delivery_date', 'area_uom', 'pricing_method']) {
@@ -114,7 +118,7 @@ function sectionColumns(section, doc, options, policy, filters) {
   ;(section.columns || []).forEach((column, columnIndex) => {
     ;(column.fields || []).forEach((field, index) => {
       const key = field.fieldname
-      if (key === 'listing_purpose' || ((options.isNew || ownerIntake) && evidence.has(key))) return
+      if ((options.isNew || ownerIntake) && evidence.has(key)) return
       if (ownerIntake && !intakeInput.has(key) && !projections.has(key) && !['owner_lead', 'inventory_type'].includes(key)) return
       const changes = policy[key] || {}
       const rule = options.schema?.fields?.[key]
@@ -123,8 +127,8 @@ function sectionColumns(section, doc, options, policy, filters) {
       const target = Number.isInteger(rule?.column) && rule.column > 0 && rule.column <= Math.min(3, columns.length) ? rule.column - 1 : columnIndex
       const rank = Number.isInteger(rule?.position) && rule.position > 0 && rule.position <= 999 ? rule.position : (index + 1) * 10
       const transformed = { ...field, ...(filters[key] || {}), ...changes,
-        ...(field.hidden ? { hidden: 1, reqd: 0, mandatory_depends_on: '' } : {}),
-        ...(field.read_only || field.fieldtype === 'Read Only' ? { read_only: 1, reqd: 0, mandatory_depends_on: '' } : {}),
+        ...(field.hidden && key !== 'listing_purpose' ? { hidden: 1, reqd: 0, mandatory_depends_on: '' } : {}),
+        ...((field.read_only && key !== 'listing_purpose') || field.fieldtype === 'Read Only' ? { read_only: 1, reqd: 0, mandatory_depends_on: '' } : {}),
       }
       // A schema Required can never contradict the physical type or turn a
       // derived/permission-locked control into a mandatory editable input.
@@ -139,7 +143,9 @@ function sectionColumns(section, doc, options, policy, filters) {
 export function unitFormTabs(tabs, doc, options = {}) {
   const filters = realEstateDependentLinkFilters('Real Estate Unit', doc)
   const policy = unitFieldPolicy(doc, options)
-  return (tabs || []).map(tab => ({ ...tab, sections: (tab.sections || []).map(section => ({
+  const hasPurpose = (tabs || []).some(tab => (tab.sections || []).some(section => (section.columns || []).some(column => (column.fields || []).some(field => field.fieldname === 'listing_purpose'))))
+  const layouts = hasPurpose ? tabs : [{ name: 'unit_purpose', label: 'Available for', sections: [{ name: 'unit_purpose', columns: [{ name: 'purpose', fields: [{ fieldname: 'listing_purpose', fieldtype: 'Select', label: 'Available for', options: 'For Sale\nFor Rent\nFor Sale or Rent' }] }] }] }, ...(tabs || [])]
+  return (layouts || []).map(tab => ({ ...tab, sections: (tab.sections || []).map(section => ({
     ...section, columns: sectionColumns(section, doc, options, policy, filters),
   })).filter(section => section.columns.length) })).filter(tab => tab.sections.length)
 }
@@ -155,11 +161,11 @@ export function unitLayoutPolicy(tabs, doc, options = {}) {
       for (const column of section.columns || []) {
         for (const field of column.fields || []) {
           const key = field.fieldname
-          if (field.hidden || section.hidden || tab.hidden ||
+          if ((field.hidden && key !== 'listing_purpose') || section.hidden || tab.hidden ||
             (options.ownerIntake && !intakeInput.has(key) && !projections.has(key) && !['owner_lead', 'inventory_type'].includes(key))) {
             policy[key] = { ...(policy[key] || {}), hidden: 1, reqd: 0, mandatory_depends_on: '' }
           }
-          if (field.read_only || field.fieldtype === 'Read Only') policy[key] = { ...(policy[key] || {}), read_only: 1, reqd: 0, mandatory_depends_on: '' }
+          if ((field.read_only && key !== 'listing_purpose') || field.fieldtype === 'Read Only') policy[key] = { ...(policy[key] || {}), read_only: 1, reqd: 0, mandatory_depends_on: '' }
           // Preserve conditional server locks even when a Form Script supplies
           // read_only:false. Project-derived geography is synchronized separately.
           if (field.read_only_depends_on && evaluateDependsOnValue(field.read_only_depends_on, doc)) {
@@ -207,7 +213,6 @@ export function unitDraftPayload(doc, tabs, options = {}) {
   }
   for (const [key, properties] of Object.entries(policy)) {
     if (properties.hidden || properties.read_only) {
-      if (key === 'listing_purpose' && options.isNew && !options.ownerIntake) continue
       guard(key)
     }
   }
@@ -338,14 +343,23 @@ export async function syncUnitProject(doc, previous, call) {
 }
 
 const readinessLabels = {
-  owner_listing_status: 'Complete the Owner listing workflow', owner_listing_eligibility: 'Verify Owner evidence, agreement and listing dates',
+  owner_reentry_confirmation: 'Confirm Still Available with the Owner after lease release', owner_listing_status: 'Complete the Owner listing workflow', owner_listing_eligibility: 'Verify Owner evidence, agreement and listing dates',
   positive_sale_price: 'Set a positive Total Selling Price', positive_rent: 'Enter a monthly or daily rent', positive_area: 'Enter built-up or land area',
   room_counts_confirmed: 'Confirm the bedroom and bathroom counts', installments_status: 'Confirm whether installments remain',
   installments_status_consistency: 'Mark installments as outstanding when a balance remains', unit_layout: 'Attach the private Unit floor plan (except confirmed empty land)',
   payment_sheet: 'Attach the private payment sheet for outstanding installments', unit_photo: 'Attach a private photo of this ready-to-move Unit',
-  building_design: 'Attach the private Building Design for future delivery, including empty land',
+  building_design: 'Attach the private Building Design until actual handover confirmation, including empty land',
   project: 'Choose a Compound or Phase', active_unit_type: 'Choose an active Unit Type', valid_project: 'Complete the Compound geography',
   project_geography_consistency: 'Correct the Unit and Compound geography', destination_country: 'Set the Destination country',
   available: 'The Unit must be Available', listing_purpose_for_deal: 'The Owner intent does not cover this transaction',
 }
 export function readinessLabel(code) { return readinessLabels[code] || String(code).replaceAll('_', ' ') }
+
+// Stored purpose is the single authority; selection belongs to this Unit only.
+export function listingPurposeSides(value) {
+  return ({ 'For Sale': ['Buy'], 'For Rent': ['Rent'], 'For Sale or Rent': ['Buy', 'Rent'] })[value] || []
+}
+export function listingPurposeValue(sides) {
+  const sale = sides.includes('Buy'), rent = sides.includes('Rent')
+  return sale && rent ? 'For Sale or Rent' : sale ? 'For Sale' : rent ? 'For Rent' : ''
+}

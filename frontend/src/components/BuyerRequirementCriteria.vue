@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-4">
+  <fieldset :disabled="readOnly" class="min-w-0 space-y-4">
     <p
       v-if="legacyCategory"
       class="rounded bg-surface-amber-1 p-3 text-xs text-ink-amber-3"
@@ -7,7 +7,7 @@
       {{ __('Historical requirement') }}: {{ legacyCategory }}.
       {{
         __(
-          'Its history remains unchanged; new property choices use Inventory Type below.',
+          'Its history and saved inventory scope remain unchanged until an explicit requirements edit.',
         )
       }}
     </p>
@@ -20,7 +20,7 @@
         @change="changeDeal($event.target.value)"
       >
         <option value="Buy">{{ __('Buy') }}</option>
-        <option value="Rent">{{ __('Rent') }}</option>
+        <option v-if="policy.market?.resale_rent !== false || modelValue.dealType === 'Rent'" value="Rent">{{ __('Rent') }}</option>
       </select>
     </label>
     <div class="grid gap-4 md:grid-cols-2">
@@ -45,14 +45,13 @@
         </div>
       </div>
       <label class="criteria-label md:col-span-2">
-        {{ __('2. Inventory Type') }} *
+        {{ __('2. Market') }}
         <select
           :value="inventoryLabel"
           class="criteria-input"
           :disabled="locked"
           @change="changeInventory($event.target.value)"
         >
-          <option value="">{{ __('Select') }}</option>
           <option
             v-for="inventory in inventoryOptions"
             :key="inventory"
@@ -228,13 +227,11 @@
               {{ __(finishing) }}
             </option>
           </select>
-          <input
+          <MonthPicker
             v-else-if="key === 'delivery_date'"
-            :aria-label="__(field(key).label)"
-            type="date"
-            class="criteria-input w-full"
+            :label="__(field(key).label)"
             :value="modelValue.preferredDeliveryDate"
-            @input="update({ preferredDeliveryDate: $event.target.value })"
+            @change="update({ preferredDeliveryDate: $event })"
           />
           <input
             v-else-if="key === 'min_beds'"
@@ -328,10 +325,11 @@
       {{ __('Loading linked choices…') }}
     </p>
     <p v-if="error" role="alert" class="text-xs text-ink-red-3">{{ error }}</p>
-  </div>
+  </fieldset>
 </template>
 
 <script setup>
+import MonthPicker from '@/components/Controls/MonthPicker.vue'
 import LinkControl from '@/components/Controls/Link.vue'
 import {
   addTypeChoice,
@@ -356,6 +354,7 @@ import { call } from 'frappe-ui'
 const props = defineProps({
   modelValue: { type: Object, required: true },
   locked: { type: Boolean, default: false },
+  readOnly: { type: Boolean, default: false },
   legacyCategory: { type: String, default: '' },
   persisted: { type: Boolean, default: false },
   finishingTypes: {
@@ -409,6 +408,12 @@ async function loadPolicy() {
     const result = await policyLoad(props.modelValue)
     if (!result || request !== policyVersion) return
     policy.value = result
+    if (!props.persisted && !props.readOnly && props.modelValue.dealType !== 'Rent' &&
+        props.modelValue.interestCategory !== 'International') {
+      const scope = result.market?.buy_scope || 'Both'
+      if (props.modelValue.inventorySearchScope !== scope)
+        update({ inventorySearchScope: scope })
+    }
     if (initialClassification.value === null)
       initialClassification.value = JSON.stringify(
         buyerPolicyParams(props.modelValue),
@@ -464,15 +469,16 @@ const inventoryLabel = computed(() => buyerInventoryLabel(props.modelValue))
 const inventoryOptions = computed(() =>
   props.modelValue.dealType === 'Rent'
     ? ['Rent']
-    : ['Resale', 'Primary', 'International'],
+    : ['Domestic', 'International'],
 )
 const propertyCriteria = computed(
   () =>
     inventoryLabel.value !== 'International' ||
     props.modelValue.internationalType === 'Real Estate',
 )
-const update = (patch) =>
-  emit('update:modelValue', { ...props.modelValue, ...patch })
+const update = (patch) => {
+  if (!props.readOnly) emit('update:modelValue', { ...props.modelValue, ...patch })
+}
 function changeDeal(dealType) {
   update({
     dealType,
@@ -483,12 +489,13 @@ function changeDeal(dealType) {
           ? 'International'
           : 'Resale',
     inventorySearchScope:
-      dealType === 'Rent' ? 'Resale' : props.modelValue.inventorySearchScope,
+      dealType === 'Rent' ? 'Resale' : (policy.value.market?.buy_scope || 'Both'),
   })
 }
 function changeInventory(value) {
   update({
-    interestCategory: value === 'Rent' ? 'Resale' : value,
+    interestCategory: value === 'International' ? 'International' : 'Resale',
+    inventorySearchScope: value === 'International' ? 'International' : (policy.value.market?.buy_scope || 'Both'),
     dealType: value === 'Rent' ? 'Rent' : 'Buy',
   })
 }

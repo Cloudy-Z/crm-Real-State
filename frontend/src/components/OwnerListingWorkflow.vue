@@ -16,6 +16,7 @@
         <span class="rounded bg-surface-gray-2 px-2.5 py-1 text-ink-gray-7">
           {{ __('Qualification') }}: {{ context?.qualification || __('Unknown') }}
         </span>
+        <span class="rounded bg-surface-gray-2 px-2.5 py-1 text-ink-gray-7">{{ __('Previous wins') }}: {{ context?.won_count || 0 }}</span>
         <span v-if="fastSellingCount && !loading" class="rounded bg-surface-orange-1 px-2.5 py-1 font-medium text-ink-orange-3">
           {{ __('Fast Selling Units') }}: {{ fastSellingCount }}
         </span>
@@ -86,11 +87,21 @@
                 {{ unit.project || unit.destination || __('No Compound') }}
               </div>
               <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                <span class="rounded bg-surface-gray-2 px-2 py-1">{{ unit.listing_purpose }}</span>
+                <span v-if="unit.reentry_hold" class="rounded bg-surface-orange-1 px-2 py-1">{{ __('Owner re-entry confirmation required') }}</span>
                 <span v-if="isFastSelling(unit)" class="rounded bg-surface-orange-1 px-2 py-1 font-medium text-ink-orange-3">{{ __('Fast Selling') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Listing') }}: {{ unit.listing_status || __('Legacy') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Availability') }}: {{ unit.availability_status || __('—') }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Active Buyers') }}: {{ unit.active_buyer_interest_count || 0 }}</span>
                 <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('All Buyers') }}: {{ unit.total_buyer_interest_count || 0 }}</span>
+              </div>
+              <div v-for="(readiness, side) in unit.side_readiness || {}" :key="side" class="mt-2 text-xs text-ink-gray-7">
+                {{ side === 'Buy' ? __('Sale') : __('Rent') }}: {{ readiness.ready ? __('Ready') : __('Pending') }} · {{ side === 'Buy' ? unit.sale_price_status : unit.rent_price_status }}
+                <span v-if="readiness.missing?.length"> — {{ readiness.missing.map(code => __(readinessLabel(code))).join('; ') }}</span>
+              </div>
+              <div v-if="unit.delivery_date" class="mt-1 text-xs text-ink-gray-6">
+                {{ __('Expected Delivery') }}: {{ formatDeliveryMonth(unit.delivery_date) }} · {{ unit.delivery_status || '—' }}
+                <span v-if="unit.delivery_timing_status"> · {{ unit.delivery_timing_status }}</span>
               </div>
               <div v-if="unit.readiness" class="mt-2 text-xs text-ink-gray-7">
                 {{ unit.readiness.ready ? __('Ready for inventory') : __('Not ready for inventory') }}<span v-if="unit.readiness.missing?.length">: {{ unit.readiness.missing.map(code => __(readinessLabel(code))).join('; ') }}</span>
@@ -130,6 +141,7 @@
 </template>
 
 <script setup>
+import { formatDeliveryMonth } from '@/utils/deliveryMonth'
 import { computed } from 'vue'
 import { readinessLabel } from '@/utils/unitIntake'
 import { Button } from 'frappe-ui'

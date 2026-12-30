@@ -33,9 +33,16 @@ describe('Buy or Rent deal type', () => {
   it('always searches Owner-listed Resale inventory for Rent requests', () => {
     expect(scopeForCategory('Resale', 'Both', DEAL_RENT)).toBe('Resale')
     expect(scopeForCategory('Resale', 'Both', DEAL_BUY)).toBe('Both')
-    expect(scopeForCategory('Primary', '', DEAL_BUY)).toBe('Primary')
+    expect(scopeForCategory('Primary', '', DEAL_BUY)).toBe('Both')
   })
 
+  it('defaults new domestic purchases to Both but preserves historical saved restrictions', () => {
+    expect(scopeForCategory('Resale', '', 'Buy')).toBe('Both')
+    expect(scopeForCategory('Primary', '', 'Buy', { buy_scope: 'Resale' })).toBe('Resale')
+    expect(requestSnapshot({ name: 'OLD', interest_category: 'Primary' }).inventorySearchScope).toBe('Primary')
+    expect(requestSnapshot({ name: 'OLD', interest_category: 'Resale', inventory_search_scope: 'Both' }).inventorySearchScope).toBe('Both')
+    expect(buildInterestCriteriaPayload({ interestCategory: 'Resale', dealType: 'Buy' }).inventory_search_scope).toBe('Both')
+  })
   it('reads deal type, unit category, and rent budget from a saved Interest', () => {
     const snapshot = requestSnapshot({
       name: 'INT-9',

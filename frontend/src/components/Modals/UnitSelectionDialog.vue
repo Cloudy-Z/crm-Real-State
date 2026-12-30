@@ -69,11 +69,13 @@
         <div class="rounded-lg bg-surface-gray-1 p-3">
           <BuyerRequirementCriteria
             :persisted="Boolean(interestId)"
+            :read-only="Boolean(interestId)"
+            :locked="Boolean(interestId)"
             :model-value="draft"
             :finishing-types="filterOptions.finishingTypes"
             @update:model-value="applyCriteria"
           />
-          <div class="mt-4 grid gap-3 md:grid-cols-2">
+          <div class="mt-4">
             <label class="picker-label"
               >{{ __('Search')
               }}<input
@@ -82,8 +84,10 @@
                 class="picker-input"
                 @keyup.enter.prevent="fetchUnits()"
             /></label>
+          </div>
+          <fieldset :disabled="Boolean(interestId)" class="min-w-0 mt-4 grid gap-3 md:grid-cols-2">
             <label
-              v-if="draft.interestCategory !== 'International'"
+              v-if="interestId && draft.interestCategory !== 'International'"
               class="picker-label"
               >{{ __('Smart Match Scope (domestic only)')
               }}<select
@@ -146,7 +150,10 @@
               doctype="Currency"
               :label="__('Budget Currency')"
             />
-          </div>
+          </fieldset>
+          <p v-if="interestId" class="mt-2 text-xs text-ink-gray-6">
+            {{ __('Matching uses saved criteria. Edit the unlocked request first to change them.') }}
+          </p>
 
           <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -223,6 +230,9 @@
             @click="toggleUnit(unit)"
             @keydown.enter.prevent="toggleUnit(unit)"
           >
+            <p v-if="unit.delivery_date" class="mb-2 text-xs text-ink-gray-6">
+              {{ __('Expected Delivery') }}: {{ formatDeliveryMonth(unit.delivery_date) }} · {{ unit.delivery_status || '—' }}
+            </p>
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <p class="truncate text-base font-semibold text-ink-gray-9">
@@ -377,6 +387,7 @@
 </template>
 
 <script setup>
+import { formatDeliveryMonth } from '@/utils/deliveryMonth'
 import BuyerRequirementCriteria from '@/components/BuyerRequirementCriteria.vue'
 import CurrencyBudgetInput from '@/components/Controls/CurrencyBudgetInput.vue'
 import LinkControl from '@/components/Controls/Link.vue'
@@ -490,7 +501,7 @@ let matchRequest = 0
 let optionRequest = 0
 let initializing = false
 function applyCriteria(value) {
-  Object.assign(draft, value)
+  if (!props.interestId) Object.assign(draft, value)
 }
 function applySource(source = {}) {
   const snapshot = requestSnapshot(source)
@@ -509,8 +520,6 @@ function applySource(source = {}) {
   for (const key of Object.keys(snapshot))
     if (Object.prototype.hasOwnProperty.call(source, key))
       draft[key] = source[key]
-  if (draft.interestCategory === 'Brokerage Request')
-    draft.interestCategory = 'Resale'
   draft.inventorySearchScope = scopeForCategory(
     draft.interestCategory,
     draft.inventorySearchScope || props.inventorySearchScope,
@@ -608,7 +617,7 @@ async function fetchUnits({ hydrateProfile = false } = {}) {
   }
   const request = ++matchRequest
   loading.value = true
-  const criteria = hydrateProfile
+  const criteria = hydrateProfile || props.interestId
     ? {}
     : {
         ...linkedCriteriaPayload(draft),
@@ -634,12 +643,12 @@ async function fetchUnits({ hydrateProfile = false } = {}) {
         lead: props.leadId,
         interest: props.interestId || null,
         interest_category: draft.interestCategory,
-        inventory_search_scope: scopeForCategory(
+        inventory_search_scope: props.interestId ? null : scopeForCategory(
           draft.interestCategory,
           draft.inventorySearchScope,
           draft.dealType,
         ),
-        ...(hydrateProfile ? {} : { deal_type: draft.dealType }),
+        ...(hydrateProfile || props.interestId ? {} : { deal_type: draft.dealType }),
         ...criteria,
         search: search.value || null,
         include_unit: props.includeUnit || null,
@@ -676,7 +685,7 @@ async function initializePicker() {
   initializing = true
   search.value = ''
   strictFilters.value = false
-  const source = props.pendingDraft ?? props.initialCriteria
+  const source = props.interestId ? props.initialCriteria : (props.pendingDraft ?? props.initialCriteria)
   applySource(source)
   await fetchFilterOptions()
   await fetchUnits({

@@ -93,12 +93,12 @@ export const DEAL_TYPES = Object.freeze([DEAL_BUY, DEAL_RENT])
 // Interest categories where a buyer may ask to rent instead of buy.
 export const RENT_CATEGORIES = Object.freeze(['Resale', 'Brokerage Request'])
 
-export function scopeForCategory(category, currentScope = '', dealType = '') {
+export function scopeForCategory(category, currentScope = '', dealType = '', market = {}) {
   // Renting exists only for Owner-listed Resale Units.
   if (dealType === DEAL_RENT) return 'Resale'
   if (category === 'International') return 'International'
   if (INVENTORY_SEARCH_SCOPES.includes(currentScope)) return currentScope
-  return category === 'Primary' ? 'Primary' : 'Resale'
+  return INVENTORY_SEARCH_SCOPES.includes(market.buy_scope) ? market.buy_scope : 'Both'
 }
 
 export function canRentCategory(category) {
@@ -227,7 +227,8 @@ export function requestSnapshot(source = {}, lead = {}) {
       ) || '',
     inventorySearchScope:
       fallback(
-        [source.inventory_search_scope],
+        [source.inventory_search_scope, ...(isPersistedInterest && ['Resale', 'Primary'].includes(source.category || source.interest_category)
+          ? [source.category || source.interest_category] : [])],
         [lead.inventory_search_scope],
       ) || '',
     budgetCurrency:
@@ -328,6 +329,21 @@ export function buildInterestCriteriaPayload(draft) {
     preferred_developer: place.developer || null,
     preferred_finishing_type: draft.preferredFinishing || null,
   }
+}
+
+// Cancellation uses the pre-planning scope snapshot, not Showing Scheduled.
+export function restoredActionInterestStatus(action = {}, interest = {}) {
+  if (action.action_type === 'Closing') return 'Negotiating'
+  if (action.action_type !== 'Showing') return interest.workflow_status || ''
+  const scope = (action.interest_scopes || []).find(
+    (row) => row.lead_interest === interest.name,
+  )
+  return ['Offer Accepted', 'Negotiating', 'Shown - Considering', 'Shown - Interested']
+    .includes(scope?.status_before) ? scope.status_before : 'Negotiating'
+}
+
+export function contactNeedsCorrection(result) {
+  return ['Wrong Number', 'Invalid / Disconnected'].includes(result)
 }
 
 export function closingProjectedStatus(outcome, currentStatus = 'Closing') {

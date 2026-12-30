@@ -156,6 +156,8 @@
   </Popover>
 </template>
 <script setup>
+import MonthPicker from '@/components/Controls/MonthPicker.vue'
+import { isDeliveryField } from '@/utils/deliveryMonth'
 import FilterIcon from '@/components/Icons/FilterIcon.vue'
 import Link from '@/components/Controls/Link.vue'
 import Autocomplete from '@/components/frappe-ui/Autocomplete.vue'
@@ -267,6 +269,9 @@ function convertFilters(data, allFilters) {
 
 function getOperators(fieldtype, fieldname) {
   let options = []
+  if (isDeliveryField(fieldname) || String(fieldname || '').endsWith('delivery_month')) {
+    return ['equals', 'not equals', '<', '>', '<=', '>=', 'between', 'is'].map(value => ({label: value, value}))
+  }
   if (typeString.includes(fieldtype)) {
     options.push(
       ...[
@@ -377,6 +382,15 @@ function getOperators(fieldtype, fieldname) {
 function getValueControl(f) {
   const { field, operator } = f
   const { fieldtype, options } = field
+  if ((isDeliveryField(field.fieldname) || String(field.fieldname || '').endsWith('delivery_month')) && operator !== 'is') {
+    if (operator === 'between') {
+      return h('div', {class: 'flex gap-2'}, [0, 1].map(index => h(MonthPicker, {
+        value: Array.isArray(f.value) ? f.value[index] : '',
+        onChange: value => { const range = Array.isArray(f.value) ? [...f.value] : ['', '']; range[index] = value; updateValue(range.join(','), f) },
+      })))
+    }
+    return h(MonthPicker, {value: f.value, onChange: value => updateValue(value, f)})
+  }
   if (operator == 'is') {
     return h(FormControl, {
       type: 'select',
@@ -539,7 +553,7 @@ function apply() {
   let _filters = []
   filters.value.forEach((f) => {
     _filters.push({
-      fieldname: f.fieldname,
+      fieldname: isDeliveryField(f.fieldname) ? f.fieldname.replace('date', 'month') : f.fieldname,
       operator: f.operator,
       value: f.value,
     })

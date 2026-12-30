@@ -110,7 +110,7 @@
         </ul>
         <template v-if="unitInsights.readiness.packet_ready != null">
           <h3 class="mt-3 text-sm font-medium">{{ unitInsights.readiness.packet_ready ? __('Private website-readiness packet complete') : __('Private website-readiness packet incomplete') }}</h3>
-          <p class="text-xs text-ink-gray-6">{{ __('Internal readiness only: nothing is published and no public website is connected. Missing packet files do not block internal matching. A layout is required except for confirmed empty land, a Unit photo for ready-to-move stock, and Building Design for future delivery, including empty land. A payment sheet is required when installments remain.') }}</p>
+          <p class="text-xs text-ink-gray-6">{{ __('Internal readiness only: nothing is published and no public website is connected. Missing packet files do not block internal matching. A layout is required except for confirmed empty land, a Unit photo after confirmed handover, and Building Design until handover confirmation, including empty land. A payment sheet is required when installments remain.') }}</p>
           <ul class="mt-1 list-disc ps-5 text-sm text-ink-gray-7">
             <li v-for="reason in unitInsights.readiness.packet_missing || []" :key="reason">{{ __(readinessLabel(reason)) }}</li>
           </ul>
@@ -205,6 +205,7 @@
 </template>
 
 <script setup>
+import { isDeliveryField, formatDeliveryMonth } from '@/utils/deliveryMonth'
 import DataFieldsModal from '@/components/Modals/DataFieldsModal.vue'
 import DeleteLinkedDocModal from '@/components/DeleteLinkedDocModal.vue'
 import ErrorPage from '@/components/ErrorPage.vue'
@@ -342,7 +343,7 @@ const summaryRows = computed(() =>
     .map((fieldname) => ({
       fieldname,
       label: config.fieldLabels?.[fieldname] || fieldname,
-      value: doc.value?.[fieldname],
+      value: isDeliveryField(fieldname) ? formatDeliveryMonth(doc.value?.[fieldname]) : doc.value?.[fieldname],
     })),
 )
 
@@ -448,15 +449,15 @@ watch(
   { immediate: true },
 )
 
-// Listing Purpose is stored, not agent-editable. Derive the new form's
-// sale/rent controls from the same Owner intent used by the Unit controller.
+// Owner intent is a one-time prefill, never a rewrite of this Unit's selection.
 watch(() => document.doc?.owner_lead, async owner => {
-  if (doctype !== 'Real Estate Unit' || !isNew.value || !document.doc) return
+  if (doctype !== 'Real Estate Unit' || !isNew.value || !document.doc || document.doc.listing_purpose) return
   if (!owner) { document.doc.listing_purpose = 'For Sale'; return }
+  const purpose = document.doc.listing_purpose
   try {
     const row = await call('frappe.client.get_value', { doctype: 'CRM Lead', filters: owner, fieldname: 'owner_intent' })
-    if (document.doc.owner_lead === owner) document.doc.listing_purpose = ({ Rent: 'For Rent', 'Sell or Rent': 'For Sale or Rent' })[row?.owner_intent] || 'For Sale'
-  } catch { /* Server checks readable Owner and derives the purpose again at insert. */ }
+    if (document.doc.owner_lead === owner && document.doc.listing_purpose === purpose) document.doc.listing_purpose = ({ Rent: 'For Rent', 'Sell or Rent': 'For Sale or Rent' })[row?.owner_intent] || 'For Sale'
+  } catch { /* The server validates the Owner and purpose. */ }
 })
 
 watch(() => document.doc?.project, (project, previous) => {
@@ -590,7 +591,7 @@ usePageMeta(() => ({ title: title.value }))
 onMounted(async () => {
   if (isNew.value) {
     document.doc = newRealEstateDocument(config)
-    if (doctype === 'Real Estate Unit') document.doc.listing_purpose = 'For Sale'
+    if (doctype === 'Real Estate Unit') document.doc.listing_purpose = ''
     document.fieldPropertyOverrides = {}
     if (doctype === 'Real Estate Project' && route.query.parent_compound) {
       document.doc.record_type = 'Phase'

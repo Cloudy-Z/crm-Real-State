@@ -47,7 +47,7 @@
           </div>
           <div class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-gray-6">
             <span v-for="field in secondaryFields" v-show="record[field]" :key="field">
-              {{ __(fieldLabels[field] || field) }}: {{ record[field] }}
+              {{ __(fieldLabels[field] || field) }}: {{ isDeliveryField(field) ? formatDeliveryMonth(record[field]) : record[field] }}
             </span>
           </div>
         </div>
@@ -75,6 +75,7 @@
 </template>
 
 <script setup>
+import { isDeliveryField, formatDeliveryMonth } from '@/utils/deliveryMonth'
 import ViewBreadcrumbs from '@/components/ViewBreadcrumbs.vue'
 import LayoutHeader from '@/components/LayoutHeader.vue'
 import ViewControls from '@/components/ViewControls.vue'

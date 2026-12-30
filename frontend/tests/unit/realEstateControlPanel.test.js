@@ -350,6 +350,41 @@ describe('mounted no-code real estate control panel', () => {
     expect(button(host, 'Review & activate').disabled).toBe(true)
   })
 
+  it('reviews and activates market-only edits with typed values', async () => {
+    const market = {
+      buy_scope: 'Both',
+      resale_rent: true,
+      handover_mode: 'Confirmed',
+      independent_pricing: true,
+      evidence_review: 'Agent',
+    }
+    mocks.call.mockImplementation(async (method, args) => {
+      if (method.endsWith('.get_configuration'))
+        return { ...configuration(), market }
+      if (method.endsWith('.save_configuration'))
+        return { ...configuration([], 'rev-2'), market: args.market }
+      return { revision: 'rev-1', fields: {}, type_settings: [] }
+    })
+    const host = mount()
+    await settle()
+    const select = host.querySelector('[data-market="resale_rent"]')
+    select.selectedIndex = 1
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    button(host, 'Review & activate').click()
+    await settle()
+    expect(host.querySelector('[role="dialog"]').textContent).toContain(
+      'Disable new rentals',
+    )
+    button(host, 'Activate configuration').click()
+    await settle()
+    expect(calls('save_configuration')[0][1].market).toEqual({
+      ...market,
+      resale_rent: false,
+    })
+    expect(market.resale_rent).toBe(true)
+  })
+
   it('copies only explicit overrides to another type and clears only the current slice, after confirmation', async () => {
     const other = row({ target: 'Office', context: 'Owner', mode: 'Optional' })
     mocks.call.mockImplementation(async (method) =>

@@ -12,7 +12,7 @@ const rendered = (doc, options, layout = tabs) => unitFormTabs(layout, doc, opti
 const field = (key, doc, options, layout) => rendered(doc, options, layout).find(item => item.fieldname === key)
 const settings = (overrides = {}) => ({ name: 'TYPE', unit_category: 'CAT', is_active: 1, is_land: 0, can_exist_outside_compound: 0, room_counts_applicable: 1, ...overrides })
 const land = settings({ is_land: 1, can_exist_outside_compound: 1, room_counts_applicable: 0 })
-const asset = { physical_unit_type: 'TYPE', unit_category: 'CAT' }
+const asset = { listing_purpose: 'For Sale', physical_unit_type: 'TYPE', unit_category: 'CAT' }
 const schema = (rows = [land], fields = {}, revision = 'r1') => ({ revision, fields, type_settings: rows })
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes }); return { resolve, promise } }
 
@@ -106,7 +106,7 @@ describe('type-driven Unit policy', () => {
   })
 
   it('labels independent server packet reasons without publishing', () => {
-    expect(readinessLabel('building_design')).toContain('future delivery, including empty land')
+    expect(readinessLabel('building_design')).toContain('including empty land')
     expect(readinessLabel('unit_layout')).toContain('except confirmed empty land')
     expect(readinessLabel('unit_photo')).toContain('ready-to-move')
   })

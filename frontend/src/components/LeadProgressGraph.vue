@@ -147,6 +147,7 @@ const stages = [
   'New',
   'Fresh Lead',
   'Requested',
+  'Matched',
   'Offer Sent',
   'Negotiating',
   'Closing',

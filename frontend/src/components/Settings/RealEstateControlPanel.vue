@@ -93,6 +93,44 @@
             />
           </div>
         </div>
+        <details
+          v-if="state.market"
+          class="rounded-lg border border-outline-gray-2 p-3"
+        >
+          <summary class="cursor-pointer text-sm font-medium">
+            {{ __('Market and listing rules') }}
+          </summary>
+          <p class="mt-2 text-xs text-ink-gray-6">
+            {{
+              __(
+                'Applies across all property types. Search defaults affect new requests only. Eligibility changes apply on the next live check.',
+              )
+            }}
+          </p>
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <label
+              v-for="field in marketFields"
+              :key="field.key"
+              class="text-sm"
+            >
+              {{ __(field.label) }}
+              <select
+                v-model="state.market[field.key]"
+                :data-market="field.key"
+                :disabled="state.busy"
+                class="mt-1 block w-full rounded border-outline-gray-2 bg-surface-gray-2 text-sm"
+              >
+                <option
+                  v-for="[value, label] in field.options"
+                  :key="String(value)"
+                  :value="value"
+                >
+                  {{ __(label) }}
+                </option>
+              </select>
+            </label>
+          </div>
+        </details>
         <div
           v-if="state.operationError"
           role="alert"
@@ -470,7 +508,7 @@
           <p class="text-xs leading-relaxed text-ink-gray-5">
             {{
               __(
-                'Policies cannot change pricing formulas, document gates, commercial readiness, classification identities, derived values or workflow permissions. The server validates all changes before activation.',
+                'Field overrides cannot change pricing formulas, document gates, classification identities, derived values or workflow permissions. The server validates all changes before activation.',
               )
             }}
           </p>
@@ -499,6 +537,17 @@
               }}
             </p>
             <div class="max-h-80 space-y-2 overflow-y-auto">
+              <article
+                v-for="field in marketChanges"
+                :key="field.key"
+                class="rounded border border-outline-gray-2 p-3"
+              >
+                <p class="font-medium">{{ __(field.label) }}</p>
+                <p class="mt-1 text-xs">
+                  {{ marketLabel(field, state.publishedMarket) }} →
+                  {{ marketLabel(field, state.market) }}
+                </p>
+              </article>
               <article
                 v-for="change in changes"
                 :key="ruleIdentity(change.rule)"
@@ -641,6 +690,8 @@ const freshState = () => ({
   revision: '',
   rules: [],
   published: [],
+  market: null,
+  publishedMarket: null,
   catalog: {},
   previousAvailable: false,
   selection: { scope: 'Type', target: '', inventory_type: '', context: 'Unit' },
@@ -701,7 +752,63 @@ const groups = computed(() => {
   return [...map].map(([section, fields]) => ({ section, fields }))
 })
 const changes = computed(() => ruleChanges(state.published, state.rules))
-const dirty = computed(() => changes.value.length > 0)
+const marketFields = [
+  {
+    key: 'buy_scope',
+    label: 'New domestic purchases',
+    options: [
+      ['Both', 'Primary and Resale'],
+      ['Resale', 'Resale only'],
+      ['Primary', 'Primary only'],
+    ],
+  },
+  {
+    key: 'resale_rent',
+    label: 'Owner rental listings',
+    options: [
+      [true, 'Allow rental listings'],
+      [false, 'Disable new rentals'],
+    ],
+  },
+  {
+    key: 'independent_pricing',
+    label: 'Dual listing approval',
+    options: [
+      [true, 'Approve each price independently'],
+      [false, 'Require both prices together'],
+    ],
+  },
+  {
+    key: 'handover_mode',
+    label: 'Ready to Move',
+    options: [
+      ['Confirmed', 'Require confirmed handover'],
+      ['Calendar', 'Automatic at delivery month'],
+    ],
+  },
+  {
+    key: 'evidence_review',
+    label: 'Listing evidence review',
+    options: [
+      ['Agent', 'Assigned agent or manager'],
+      ['Manager', 'Manager only'],
+    ],
+  },
+]
+function marketLabel(field, values) {
+  return __(
+    field.options.find(([value]) => value === values[field.key])?.[1] ||
+      'Unknown',
+  )
+}
+const marketChanges = computed(() =>
+  marketFields.filter(
+    ({ key }) => state.publishedMarket?.[key] !== state.market?.[key],
+  ),
+)
+const dirty = computed(
+  () => changes.value.length > 0 || marketChanges.value.length > 0,
+)
 const errors = computed(() => validateDraft(state.rules, state.catalog))
 const previewContext = computed(() =>
   previewSelection(state.selection, previewTypes.value),
@@ -810,6 +917,8 @@ function acceptConfiguration(data) {
   state.revision = data.revision
   state.rules = canonicalRules(data.rules)
   state.published = canonicalRules(data.rules)
+  state.market = data.market ? { ...data.market } : null
+  state.publishedMarket = data.market ? { ...data.market } : null
   state.catalog = data.catalog
   state.previousAvailable = Boolean(data.previous_available)
   state.loaded = true
@@ -870,6 +979,7 @@ async function refreshPreview() {
 }
 function discardDraft() {
   state.rules = canonicalRules(state.published)
+  state.market = state.publishedMarket ? { ...state.publishedMarket } : null
   state.operationError = ''
   state.notice = __('Draft discarded. Published rules are unchanged.')
 }
@@ -906,6 +1016,9 @@ async function activate(restore = false) {
         ? { expected_revision: state.revision }
         : {
             rules: canonicalRules(state.rules),
+            ...(marketChanges.value.length
+              ? { market: { ...state.market } }
+              : {}),
             expected_revision: state.revision,
           },
     )
@@ -1054,6 +1167,8 @@ watch(
       ++loadSequence
       state.rules = []
       state.published = []
+      state.market = null
+      state.publishedMarket = null
       state.catalog = {}
       state.loaded = false
       controlPanelDraft.value = null

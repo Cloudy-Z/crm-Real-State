@@ -22,6 +22,12 @@
     :placeholder="filter.label"
     @change="(data) => updateFilter(filter, data)"
   />
+  <MonthPicker
+    v-else-if="isDeliveryField(filter.fieldname) || String(filter.fieldname || '').endsWith('delivery_month')"
+    :value="filter.value"
+    :label="filter.label"
+    @change="(v) => updateFilter(filter, v)"
+  />
   <component
     :is="filter.fieldtype === 'Date' ? DatePicker : DateTimePicker"
     v-else-if="['Date', 'Datetime'].includes(filter.fieldtype)"
@@ -39,6 +45,8 @@
   />
 </template>
 <script setup>
+import MonthPicker from '@/components/Controls/MonthPicker.vue'
+import { isDeliveryField } from '@/utils/deliveryMonth'
 import Link from '@/components/Controls/Link.vue'
 import { FormControl, DatePicker, DateTimePicker } from 'frappe-ui'
 import { useDebounceFn } from '@vueuse/core'
@@ -59,10 +67,10 @@ watch(
 )
 
 const debouncedFn = useDebounceFn((f, value) => {
-  emit('applyQuickFilter', f, value)
+  emit('applyQuickFilter', isDeliveryField(f.fieldname) ? { ...f, fieldname: f.fieldname.replace('date', 'month') } : f, value)
 }, 500)
 
 function updateFilter(f, value) {
-  emit('applyQuickFilter', f, value)
+  emit('applyQuickFilter', isDeliveryField(f.fieldname) ? { ...f, fieldname: f.fieldname.replace('date', 'month') } : f, value)
 }
 </script>

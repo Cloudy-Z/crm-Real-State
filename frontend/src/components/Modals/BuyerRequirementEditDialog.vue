@@ -94,7 +94,7 @@
               draft.interestCategory !== 'International'
             "
             class="edit-label"
-            >{{ __('Smart Match Scope (domestic only)')
+            >{{ __('Saved inventory scope — explicit amendment')
             }}<select v-model="draft.inventorySearchScope" class="edit-input">
               <option
                 v-for="scope in INVENTORY_SEARCH_SCOPES"
@@ -132,13 +132,13 @@
 </template>
 
 <script setup>
+import { isDeliveryMonth } from '@/utils/deliveryMonth'
 import BuyerRequirementCriteria from '@/components/BuyerRequirementCriteria.vue'
 import CurrencyBudgetInput from '@/components/Controls/CurrencyBudgetInput.vue'
 import LinkControl from '@/components/Controls/Link.vue'
 import {
   buildInterestCriteriaPayload,
   INVENTORY_SEARCH_SCOPES,
-  isIsoCalendarDate,
   isPropertyRequirement,
   isValidCurrencyAmount,
   requestSnapshot,
@@ -215,9 +215,9 @@ async function save() {
   }
   if (
     draft.preferredDeliveryDate &&
-    !isIsoCalendarDate(draft.preferredDeliveryDate)
+    !isDeliveryMonth(draft.preferredDeliveryDate)
   ) {
-    error.value = __('Select a valid delivery date.')
+    error.value = __('Select a valid delivery month (YYYY-MM).')
     return
   }
   const amounts =

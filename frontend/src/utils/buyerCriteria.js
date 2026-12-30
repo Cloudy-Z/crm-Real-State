@@ -172,7 +172,7 @@ export function buyerInventoryLabel(source = {}) {
   if ((source.dealType || source.deal_type) === 'Rent') return 'Rent'
   const category =
     source.interestCategory || source.interest_category || source.category
-  return category === 'Brokerage Request' ? 'Resale' : category || ''
+  return category === 'International' ? 'International' : 'Domestic'
 }
 
 export function choiceLabels(source = {}) {
@@ -286,7 +286,7 @@ export const BUYER_POLICY_FIELDS = Object.freeze({
   },
   finishing_type: { label: '7. Finishing Status', position: 70 },
   delivery_date: {
-    label: '8. Delivery Date — latest acceptable',
+    label: '8. Delivery Month — latest acceptable',
     position: 80,
   },
   min_beds: { label: '9. No. of Beds — minimum', position: 90 },
@@ -327,9 +327,7 @@ export function buyerPolicyParams(source = {}) {
             ? ''
             : ['Resale', 'Primary'].includes(scope)
               ? scope
-              : ['Resale', 'Primary'].includes(inventory)
-                ? inventory
-                : '',
+              : '',
   }
 }
 

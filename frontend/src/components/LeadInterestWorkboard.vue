@@ -1,5 +1,11 @@
 <template>
   <div class="space-y-4">
+    <div v-if="rows.length" class="flex flex-wrap gap-2 text-xs font-medium">
+      <span class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Open interests') }}: {{ totals.open }}</span>
+      <span v-if="totals.matched" class="rounded bg-surface-blue-1 px-2 py-1 text-ink-blue-3">{{ __('Matched · offer pending') }}: {{ totals.matched }}</span>
+      <span v-if="totals.sent" class="rounded bg-surface-gray-2 px-2 py-1">{{ __('Awaiting feedback') }}: {{ totals.sent }}</span>
+      <span v-if="totals.won" class="rounded bg-surface-green-1 px-2 py-1 text-ink-green-3">{{ __('Signed deals') }}: {{ totals.won }}</span>
+    </div>
     <div
       v-for="interest in rows"
       :key="interest.name"
@@ -180,7 +186,7 @@
         />
         <Fact
           :label="__('Delivery Deadline')"
-          :value="interest.requested_delivery_date"
+          :value="formatDeliveryMonth(interest.requested_delivery_date)"
         />
         <Fact :label="__('Compound')" :value="interest.requested_project" />
         <Fact :label="__('Developer')" :value="interest.requested_developer" />
@@ -274,6 +280,7 @@
 </template>
 
 <script setup>
+import { formatDeliveryMonth } from '@/utils/deliveryMonth'
 import BuyerUnitSuggestions from '@/components/BuyerUnitSuggestions.vue'
 import {
   buyerInventoryLabel,
@@ -285,12 +292,25 @@ import {
   requirementAmount,
 } from '@/utils/interestWorkflow'
 import { Button } from 'frappe-ui'
-import { defineComponent, h } from 'vue'
+import { computed, defineComponent, h } from 'vue'
 
-defineProps({
+const props = defineProps({
   rows: { type: Array, default: () => [] },
   leadId: { type: String, default: '' },
   canReview: { type: Boolean, default: false },
+})
+
+// Count only readable rows returned by the scoped workboard.
+const totals = computed(() => {
+  const counts = { open: 0, matched: 0, sent: 0, won: 0 }
+  for (const row of props.rows) {
+    if (Number(row.is_active)) {
+      counts.open++
+      if (row.workflow_status === 'Matched') counts.matched++
+      if (['Offer Sent', 'Offer Viewed'].includes(row.workflow_status)) counts.sent++
+    } else if (row.workflow_status === 'Closed Won' && row.contract_reference && row.contract_signed_date && row.contract_recorded_by && row.closed_won_at) counts.won++
+  }
+  return counts
 })
 
 const emit = defineEmits([

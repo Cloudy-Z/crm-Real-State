@@ -18,9 +18,20 @@
         >*</span
       >
     </div>
+    <div v-if="field.fieldname === 'listing_purpose'" class="flex flex-wrap gap-3">
+      <label v-for="side in ['Buy', 'Rent']" :key="side" class="flex items-center gap-2 text-sm text-ink-gray-7">
+        <input
+          type="checkbox" :checked="listingPurposeSides(data[field.fieldname]).includes(side)"
+          :disabled="Boolean(field.read_only) || (side === 'Rent' && field.rent_allowed === false && !listingPurposeSides(data[field.fieldname]).includes('Rent'))"
+          @change="toggleListingPurpose(side, $event.target.checked)" />
+        {{ side === 'Buy' ? __('Sale') : __('Rent') }}
+      </label>
+      <p class="w-full text-xs text-ink-gray-5">{{ __('Select at least one. Sale and rent prices are approved independently.') }}</p>
+    </div>
     <FormControl
-      v-if="
+      v-else-if="
         (field.read_only || field.fieldtype === 'Read Only') &&
+        !isDeliveryField(field.fieldname) &&
         ![
           'Int',
           'Float',
@@ -173,6 +184,13 @@
       input-class="border-none"
       @change="(v) => fieldChange(v, field)"
     />
+    <MonthPicker
+      v-else-if="isDeliveryField(field.fieldname)"
+      :value="data[field.fieldname]"
+      :label="field.label"
+      :disabled="Boolean(field.read_only)"
+      @change="(v) => fieldChange(v, field)"
+    />
     <DatePicker
       v-else-if="field.fieldtype === 'Date'"
       :value="data[field.fieldname]"
@@ -302,6 +320,9 @@
   </div>
 </template>
 <script setup>
+import { listingPurposeSides, listingPurposeValue } from '@/utils/unitIntake'
+import MonthPicker from '@/components/Controls/MonthPicker.vue'
+import { isDeliveryField } from '@/utils/deliveryMonth'
 import PhoneInput from '@/components/Controls/PhoneInput.vue'
 import Password from '@/components/Controls/Password.vue'
 import FormattedInput from '@/components/Controls/FormattedInput.vue'
@@ -590,6 +611,13 @@ async function handleButtonClick(field) {
   } else {
     return await triggerButton(field.fieldname)
   }
+}
+
+function toggleListingPurpose(side, selected) {
+  const sides = new Set(listingPurposeSides(data.value.listing_purpose))
+  if (selected) sides.add(side)
+  else sides.delete(side)
+  fieldChange(listingPurposeValue([...sides]), field.value)
 }
 
 async function fieldChange(value, df) {

@@ -214,13 +214,13 @@ describe('Buyer criteria editor inside atomic action form', () => {
     const text = host.textContent
     const labels = [
       '1. Unit Category',
-      '2. Inventory Type',
+      '2. Market',
       '3. Unit Type',
       '4. Destination',
       '5. Developer',
       '6. Compound',
       '7. Finishing Status',
-      '8. Delivery Date',
+      '8. Delivery Month',
       '9. No. of Beds',
       '10. Nanny',
     ]
@@ -340,11 +340,7 @@ describe('Buyer guided action and pending Unit picker', () => {
     })
     await settle()
     expect(host.textContent).not.toContain('UNRELATED')
-    const inventory = [...host.querySelectorAll('select')].find((node) =>
-      [...node.options].some((option) => option.value === 'Primary'),
-    )
-    change(inventory, 'Resale')
-    await settle()
+    expect(host.textContent).toContain('Domestic')
     change(host.querySelector('[data-doctype="Real Estate Destination"]'), 'D1')
     await settle()
     const budget = [...host.querySelectorAll('label')]
@@ -391,6 +387,7 @@ describe('Buyer guided action and pending Unit picker', () => {
     })
     await settle()
     expect(host.textContent).toContain('1 unit(s) selected')
+    expect(host.textContent).toContain('Saved criteria are locked')
     const next = [...host.querySelectorAll('select')].find((node) =>
       [...node.options].some(
         (option) => option.value === 'Call::General Follow-up',
@@ -410,13 +407,14 @@ describe('Buyer guided action and pending Unit picker', () => {
     expect(bundle.interest.units).toEqual(['UNIT'])
     expect(bundle.action.interest_rows).toEqual(['INT'])
     expect(bundle.interest.type_choices).toEqual([type])
+    expect(bundle.interest.fulfill_request).toBe(0)
+    expect(bundle.interest.inventory_search_scope).toBe('Resale')
     expect(bundle.result.next_action.action_type).toBe('Call')
   })
   it('uses pending draft arrays including explicit clears instead of saved profile defaults', async () => {
     mount(UnitSelectionDialog, {
       modelValue: true,
       leadId: 'LEAD',
-      interestId: 'INT',
       initialCriteria: { type_choices: [type], place_choices: [place] },
       pendingDraft: {
         interestCategory: 'Resale',
@@ -439,6 +437,20 @@ describe('Buyer guided action and pending Unit picker', () => {
     ])
     expect(preview[1].max_price).toBe(0)
     expect(preview[1].min_beds).toBe(0)
+  })
+  it('uses the saved request rather than a pending amendment in the picker', async () => {
+    const host = mount(UnitSelectionDialog, {
+      modelValue: true, leadId: 'LEAD', interestId: 'INT',
+      initialCriteria: { name: 'INT', interest_category: 'Primary', type_choices: [type], place_choices: [place] },
+      pendingDraft: { interestCategory: 'Resale', typeChoices: [], placeChoices: [{ destination: 'OTHER' }] },
+    })
+    await settle()
+    const preview = call.mock.calls.find(([method]) => method.endsWith('get_smart_matched_units'))
+    expect(preview[1].interest).toBe('INT')
+    expect(preview[1].type_choices).toBeUndefined()
+    expect(preview[1].place_choices).toBeUndefined()
+    expect(preview[1].inventory_search_scope).toBeNull()
+    expect(host.textContent).toContain('Matching uses saved criteria')
   })
   it('reopens all saved choices and sends one managed update without replacing siblings', async () => {
     const interest = {

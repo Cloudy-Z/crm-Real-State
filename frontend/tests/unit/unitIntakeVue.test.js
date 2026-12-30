@@ -162,14 +162,14 @@ describe('Owner Add Property Quick Entry Vue path', () => {
     const submit = vi.fn(data => ownerIntakePayload(data, { tabs: mocks.layout, typeSettings: state.current(data) }))
     const host = mount(FieldLayoutDialog, {
       title: 'Add Property', doctype: 'Real Estate Unit', tabs: mocks.layout,
-      defaults: { unit_number: '1', finishing_type: 'Core & Shell', delivery_date: '2027-01-01', area_uom: 'Sq M', pricing_method: 'Owner Price', destination: 'COAST', owner_lead: 'OWNER', inventory_type: 'Resale', physical_unit_type: 'LAND', unit_category: 'CAT', is_empty_land: 0, bedrooms: 99, project: 'STALE', fast_selling: 1 },
+      defaults: { listing_purpose: 'For Sale', unit_number: '1', finishing_type: 'Core & Shell', delivery_date: '2027-01-01', area_uom: 'Sq M', pricing_method: 'Owner Price', destination: 'COAST', owner_lead: 'OWNER', inventory_type: 'Resale', physical_unit_type: 'LAND', unit_category: 'CAT', is_empty_land: 0, bedrooms: 99, project: 'STALE', fast_selling: 1 },
       transformTabs: (tabs, doc) => unitFormTabs(tabs, doc, { ownerIntake: true, typeSettings: state.current(doc) }),
       onChange: doc => state.update(doc), onSubmit: submit, submitLabel: 'Create Unit',
     })
     await settle()
     expect(input(host, 'owner_lead').disabled).toBe(true)
     expect(input(host, 'inventory_type').disabled).toBe(true)
-    for (const key of ['status', 'listing_purpose', 'building_design', 'unit_layout', 'bedrooms', 'project']) expect(host.querySelector(`[data-name="${key}"]`), key).toBeNull()
+    for (const key of ['status', 'building_design', 'unit_layout', 'bedrooms', 'project']) expect(host.querySelector(`[data-name="${key}"]`), key).toBeNull()
     button(host, 'Create Unit').click(); await settle()
     expect(submit).toHaveBeenCalledOnce()
     expect(submit.mock.results[0].value).toMatchObject({ physical_unit_type: 'LAND', fast_selling: 1 })
@@ -300,7 +300,7 @@ describe('live schema in actual Frappe field controls', () => {
     const submit = vi.fn(data => { const failures = unitPolicyValidation(mocks.layout, data, options(data)); if (failures.length) throw new Error(failures.join('; ')); return ownerIntakePayload(data, { tabs: mocks.layout, ...options(data) }) })
     const host = mount(FieldLayoutDialog, {
       doctype: 'Real Estate Unit', tabs: mocks.layout, required: ['bedrooms'],
-      defaults: { owner_lead: 'OWNER', inventory_type: 'Resale', unit_category: 'CAT', physical_unit_type: 'LAND', destination: 'COAST', unit_number: 'C2', finishing_type: 'Core & Shell', bua: 100, bedrooms: 999 },
+      defaults: { listing_purpose: 'For Sale', owner_lead: 'OWNER', inventory_type: 'Resale', unit_category: 'CAT', physical_unit_type: 'LAND', destination: 'COAST', unit_number: 'C2', finishing_type: 'Core & Shell', bua: 100, bedrooms: 999 },
       transformTabs: (tabs, doc) => unitFormTabs(tabs, doc, options(doc)), getFieldPolicy: (tabs, doc) => unitLayoutPolicy(tabs, doc, options(doc)),
       dependencyState: loader.state, onChange: doc => loader.update(doc), onRetry: doc => loader.retry(doc), onSubmit: submit,
     })

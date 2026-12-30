@@ -114,6 +114,7 @@
 </template>
 
 <script setup>
+import { formatDeliveryMonth } from '@/utils/deliveryMonth'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -212,7 +213,7 @@ function recordDetails(row) {
     { label: __('Compound'), value: row.requested_project },
     { label: __('Developer'), value: row.requested_developer },
     { label: __('Finishing'), value: row.requested_finishing_type },
-    { label: __('Delivery Time'), value: row.requested_delivery_time },
+    { label: __('Delivery Month'), value: formatDeliveryMonth(row.requested_delivery_date) },
     { label: __('Request Status'), value: row.request_status },
   ].filter(
     (detail) =>

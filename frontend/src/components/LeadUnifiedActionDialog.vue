@@ -154,6 +154,9 @@
                 ]"
                 required
               />
+              <p v-if="contactNeedsCorrection(draft.contactResult)" class="text-sm text-ink-amber-3">
+                {{ __('Correct the contact number or use another channel. No repeat call is required.') }}
+              </p>
               <SelectField
                 v-if="
                   isInitialQualification && draft.contactResult === 'Answered'
@@ -291,10 +294,21 @@
 
             <div v-else-if="isSendOffer" class="space-y-4">
               <InterestRowChecks
+                v-if="!offerPrepared"
                 v-model="draft.selectedInterestRows"
                 :rows="scopedRows"
                 :label="__('Units included in this WhatsApp offer')"
               />
+              <p class="text-sm text-ink-gray-6">
+                {{ __('Preparing or opening WhatsApp does not mark an offer Sent. Send the message in WhatsApp, then explicitly confirm below. No delivery or viewing is verified.') }}
+              </p>
+              <template v-if="offerPrepared">
+                <Button type="button" :label="__('Reopen prepared WhatsApp message')" @click="reopenPreparedOffer" />
+                <label class="flex items-start gap-2 text-sm text-ink-gray-8">
+                  <input v-model="draft.sentConfirmation" type="checkbox" />
+                  {{ __('I confirm that I actually sent this prepared message in WhatsApp.') }}
+                </label>
+              </template>
             </div>
 
             <div v-else-if="isNegotiation" class="space-y-4">
@@ -405,6 +419,7 @@
               :persisted="Boolean(scopedInterest)"
               :model-value="draft"
               :locked="isMatchRequested"
+              :read-only="isMatchRequested"
               :legacy-category="
                 scopedInterest?.interest_category === 'Brokerage Request'
                   ? 'Brokerage Request'
@@ -413,9 +428,10 @@
               :finishing-types="filterOptions.finishingTypes"
               @update:model-value="applyCriteria"
             />
-            <div
+            <fieldset
               v-if="draft.interestCategory === 'International'"
-              class="mt-4 grid gap-3 md:grid-cols-2"
+              :disabled="isMatchRequested"
+              class="min-w-0 mt-4 grid gap-3 md:grid-cols-2"
             >
               <SelectField
                 v-model="draft.internationalType"
@@ -436,9 +452,10 @@
                   class="field-input h-auto py-2"
                 />
               </label>
-            </div>
-            <div
+            </fieldset>
+            <fieldset
               v-if="hasPropertyCriteria"
+              :disabled="isMatchRequested"
               class="mt-4 grid gap-3 md:grid-cols-2"
             >
               <CurrencyBudgetInput
@@ -472,6 +489,7 @@
               />
               <SelectField
                 v-if="
+                  isMatchRequested &&
                   isInventoryInterest &&
                   !isRentRequest &&
                   draft.interestCategory !== 'International'
@@ -495,7 +513,14 @@
                   class="field-input h-auto py-2"
                 />
               </label>
-            </div>
+            </fieldset>
+            <p v-if="isMatchRequested" class="mt-3 text-xs text-ink-gray-6">
+              {{ __('Saved criteria are locked while matching. Cancel this action and edit the unlocked request first to change them.') }}
+            </p>
+            <label v-if="isMatchRequested" class="mt-3 flex items-center gap-2 text-xs">
+              <input v-model="draft.fulfillRequest" type="checkbox" />
+              {{ __('Finish this request after linking selected Units (otherwise keep searching)') }}
+            </label>
           </section>
 
           <section v-if="showSmartMatch" class="action-section">
@@ -803,6 +828,7 @@
 </template>
 
 <script setup>
+import { isDeliveryMonth } from '@/utils/deliveryMonth'
 import BuyerRequirementCriteria from '@/components/BuyerRequirementCriteria.vue'
 import BuyerUnitSuggestions from '@/components/BuyerUnitSuggestions.vue'
 import { linkedCriteriaPayload, normalizeMinBeds } from '@/utils/buyerCriteria'
@@ -819,7 +845,6 @@ import {
   counterpartyMeetingPurpose,
   formatCurrencyAmount,
   hasValue,
-  isIsoCalendarDate,
   isIsoDateOnOrBeforeToday,
   isPropertyRequirement,
   isRentDeal,
@@ -827,6 +852,8 @@ import {
   isValidCurrencyAmount,
   normalizeDealType,
   requestSnapshot,
+  restoredActionInterestStatus,
+  contactNeedsCorrection,
   scopeForCategory,
   selectedUnitIsCompatible,
 } from '@/utils/interestWorkflow'
@@ -994,6 +1021,10 @@ const filterOptions = reactive({
 })
 const selectedUnitRecords = ref(new Map())
 const bundleRequestId = ref('')
+const preparedAction = ref(null)
+const offerPrepared = computed(() =>
+  (preparedAction.value || props.action)?.dispatch_status === 'Prepared',
+)
 let matchRequest = 0
 let filterRequest = 0
 let resetting = false
@@ -1007,7 +1038,7 @@ const activeBudgetCurrency = computed(
 
 const actionType = computed(() => props.action?.action_type || '')
 const actionPurpose = computed(() => props.action?.purpose || '')
-const isNewAction = computed(() => !props.action?.name)
+const isNewAction = computed(() => !preparedAction.value?.name && !props.action?.name)
 const isCall = computed(() => actionType.value === 'Call')
 const isInitialQualification = computed(
   () => isCall.value && actionPurpose.value === 'Initial Qualification',
@@ -1094,7 +1125,9 @@ const showSmartMatch = computed(
 )
 const shouldRequireNextAction = computed(() => {
   if (scheduleOnly.value || isSendOffer.value) return false
-  if (draft.cancelAction) return true
+  if (draft.cancelAction)
+    return isSendOffer.value ? false : Boolean(scopedInterest.value || props.context?.qualification === 'Interested' || isInitialQualification.value)
+  if (isCall.value && contactNeedsCorrection(draft.contactResult)) return false
   if (actionType.value === 'Add Interest') return true
   if (!showResultSections.value) return false
   if (draft.outcome === 'Rescheduled') return false
@@ -1175,7 +1208,10 @@ const dialogTitle = computed(
   () => props.action?.label || `${actionType.value} — ${actionPurpose.value}`,
 )
 const submitLabel = computed(() =>
-  scheduleOnly.value ? __('Schedule Action') : __('Submit Action'),
+  scheduleOnly.value ? __('Schedule Action')
+    : isSendOffer.value && !draft.cancelAction
+      ? offerPrepared.value ? __('Confirm Sent') : __('Prepare WhatsApp Offer')
+      : __('Submit Action'),
 )
 const resultSectionNumber = computed(() => (isNewAction.value ? 2 : 1))
 const interestSectionNumber = computed(() => resultSectionNumber.value + 1)
@@ -1207,6 +1243,7 @@ const resultSectionDescription = computed(() => {
 
 function resetDraft() {
   resetting = true
+  preparedAction.value = null
   bundleRequestId.value = createClientRequestId()
   matchRequest += 1
   selectedUnitRecords.value = new Map()
@@ -1215,6 +1252,7 @@ function resetDraft() {
     executionTiming: 'Do Now',
     scheduledStart: '',
     cancelAction: props.initialCancel,
+    sentConfirmation: false,
     contactResult: '',
     qualification: '',
     outcome: '',
@@ -1243,7 +1281,7 @@ function resetDraft() {
         [])[0] || '',
     interestCategory: isMatchRequested.value
       ? scopedInterest.value?.interest_category || ''
-      : '',
+      : 'Resale',
     typeChoices: snapshot.typeChoices,
     placeChoices: snapshot.placeChoices,
     minBeds: snapshot.minBeds,
@@ -1274,6 +1312,7 @@ function resetDraft() {
     internationalDetails: scopedInterest.value?.international_details || '',
     selectedUnits: [],
     requestedUnit: false,
+    fulfillRequest: false,
     strictFilters: false,
     matchSearch: '',
     updateInterest: false,
@@ -1482,9 +1521,9 @@ function validateInterestRequirements({ requireResolution = true } = {}) {
   }
   if (
     draft.preferredDeliveryDate &&
-    !isIsoCalendarDate(draft.preferredDeliveryDate)
+    !isDeliveryMonth(draft.preferredDeliveryDate)
   ) {
-    toast.error(__('Select a valid delivery date.'))
+    toast.error(__('Select a valid delivery month (YYYY-MM).'))
     return false
   }
   if (
@@ -1640,6 +1679,7 @@ function interestDrivenOptions() {
       action_type: 'Send Offer',
       purpose: 'Offer Follow-up',
       label: __('Send selected unit offers by WhatsApp'),
+      deal_type: draft.dealType,
       units: [...draft.selectedUnits],
     })
   }
@@ -1684,6 +1724,8 @@ function offerDecisionOptions() {
 
 function projectedInterestStatus() {
   const current = scopedInterest.value?.workflow_status || ''
+  if (draft.cancelAction || draft.outcome === 'Cancelled')
+    return restoredActionInterestStatus(props.action, scopedInterest.value || {})
   if (isOfferFollowUp.value && draft.contactResult === 'Answered') {
     return (
       {
@@ -1721,7 +1763,7 @@ function projectedInterestStatus() {
         'Cancelled',
       ].includes(draft.outcome)
     )
-      return 'Negotiating'
+      return restoredActionInterestStatus(props.action, scopedInterest.value || {})
   }
   if (isClosing.value) return closingProjectedStatus(draft.outcome, current)
   return current
@@ -1846,7 +1888,7 @@ function buildNextActionOptions() {
   let options = normalizedPolicyOptions()
   if (scopedInterest.value) options = independentInterestOptions()
   if (showInterestBlock.value) options = interestDrivenOptions()
-  if (isOfferDecision.value) options = offerDecisionOptions()
+  if (isOfferDecision.value && !draft.cancelAction) options = offerDecisionOptions()
   if (
     isSendOffer.value ||
     (isClosing.value && draft.outcome === 'Contract Signed')
@@ -1882,6 +1924,7 @@ function buildNextAction() {
         : draft.nextScheduledStart,
     interest_rows: definition.interest_rows || [],
     units: definition.units || [],
+    deal_type: definition.deal_type || null,
     unit: definition.unit || null,
   }
 }
@@ -1904,6 +1947,7 @@ function buildInterestPayload() {
     interest_category: draft.interestCategory,
     units: [...draft.selectedUnits],
     requested_unit: draft.requestedUnit ? 1 : 0,
+    fulfill_request: isMatchRequested.value && draft.fulfillRequest ? 1 : 0,
     request_notes: draft.requestNotes || null,
     international_type: draft.internationalType || null,
     international_country: draft.internationalCountry || null,
@@ -2006,7 +2050,7 @@ function buildResultPayload() {
         ? draft.signedContract || null
         : null,
   }
-  if (isSendOffer.value) result.outcome = 'Dispatched'
+  if (isSendOffer.value) result.outcome = 'Prepared'
   if (isShowing.value && draft.showingInterestRow)
     result.interest_rows = [draft.showingInterestRow]
   const nextAction = buildNextAction()
@@ -2015,7 +2059,8 @@ function buildResultPayload() {
 }
 
 function buildActionPayload() {
-  if (props.action?.name) return { name: props.action.name }
+  if (preparedAction.value?.name || props.action?.name)
+    return { name: preparedAction.value?.name || props.action.name }
   const definition = props.action || {}
   const counterpartyRow = counterpartyRows.value.find(
     (row) => row.name === draft.counterpartyInterestRow,
@@ -2053,17 +2098,33 @@ async function submitBundle() {
     return
   }
   if (submitting.value) return
-  const dispatchWindow = isSendOffer.value
+  const dispatchWindow = isSendOffer.value && !draft.cancelAction && !offerPrepared.value && !scheduleOnly.value
     ? window.open('about:blank', '_blank')
     : null
   try {
     if (isNewAction.value && scheduleOnly.value && !draft.scheduledStart)
       throw new Error(__('Select the scheduled date and time.'))
     validateResult()
+    if (isSendOffer.value && offerPrepared.value && !draft.cancelAction) {
+      if (!draft.sentConfirmation)
+        throw new Error(__('Confirm that you actually sent the prepared message in WhatsApp.'))
+      submitting.value = true
+      const action = preparedAction.value || props.action
+      const result = await call('real_estate_crm_customs.api.confirm_lead_offer_sent', {
+        lead: props.leadId, action_name: action.name, sent_confirmation: 1,
+        client_request_id: createClientRequestId(), expected_modified: action.modified,
+      })
+      emit('submitted', result, { result: { outcome: 'Dispatched' } })
+      show.value = false
+      return
+    }
     const interest = buildInterestPayload()
-    if (interest === false) return
+    if (interest === false) {
+      dispatchWindow?.close()
+      return
+    }
     const payload = {
-      action_name: props.action?.name || null,
+      action_name: preparedAction.value?.name || props.action?.name || null,
       action: buildActionPayload(),
       result: buildResultPayload(),
       interest,
@@ -2087,6 +2148,13 @@ async function submitBundle() {
     } else {
       dispatchWindow?.close()
     }
+    if (result?.prepared) {
+      preparedAction.value = result.action
+      draft.sentConfirmation = false
+      bundleRequestId.value = createClientRequestId()
+      emit('submitted', result, payload)
+      return
+    }
     emit('submitted', result, payload)
     show.value = false
   } catch (error) {
@@ -2098,6 +2166,18 @@ async function submitBundle() {
     )
   } finally {
     submitting.value = false
+  }
+}
+
+function reopenPreparedOffer() {
+  const action = preparedAction.value || props.action
+  try {
+    const data = typeof action?.result_data === 'string'
+      ? JSON.parse(action.result_data) : action?.result_data
+    const url = data?.prepared_dispatch?.whatsapp_url
+    if (url) window.open(url, '_blank', 'noopener')
+  } catch {
+    toast.error(__('Could not reopen the prepared message. Reload the action.'))
   }
 }
 
@@ -2159,7 +2239,7 @@ watch(
   },
 )
 function applyCriteria(values) {
-  Object.assign(draft, values)
+  if (!isMatchRequested.value) Object.assign(draft, values)
 }
 function selectSuggestion(suggestion) {
   if (suggestion.interest !== scopedInterest.value?.name) return
