@@ -116,10 +116,6 @@ async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 0))
   await nextTick()
 }
-function change(element, value) {
-  element.value = value
-  element.dispatchEvent(new Event('change', { bubbles: true }))
-}
 function button(host, text) {
   return [...host.querySelectorAll('button')].find(
     (node) => node.textContent.trim().replace(/\s+/g, ' ') === text,
@@ -135,6 +131,8 @@ beforeEach(() => {
       return { revision: 'test-revision', fields: {}, type_settings: [] }
     if (method.endsWith('get_requirement_choice_options'))
       return {
+        destinations: [{ name: 'D1', country: 'Egypt' }, { name: 'D2', country: 'Egypt' }],
+        categories: [{ name: 'CAT' }],
         types: [{ name: 'APT', unit_category: 'CAT' }],
         developers: [
           { name: 'DEV1', destination: 'D1' },
@@ -228,10 +226,10 @@ describe('Buyer criteria editor inside atomic action form', () => {
       expect(text.indexOf(labels[i])).toBeGreaterThan(
         text.indexOf(labels[i - 1]),
       )
-    change(host.querySelector('[aria-label="Add type in CAT"]'), 'APT')
+    host.querySelector('[data-choice-value="APT"]').click()
     await settle()
     expect(draft.typeChoices).toEqual([type])
-    change(host.querySelector('[aria-label="Add compound in D1"]'), 'P1')
+    host.querySelector('[data-choice-value="P1"]').click()
     await settle()
     expect(draft.placeChoices).toContainEqual(place)
     expect(draft.placeChoices).toContainEqual({
@@ -239,7 +237,7 @@ describe('Buyer criteria editor inside atomic action form', () => {
       developer: '',
       project: '',
     })
-    button(host, 'D2 ×').click()
+    host.querySelector('[data-choice-value="D2"]').click()
     await settle()
     expect(draft.placeChoices).toEqual([place])
     for (const control of host.querySelectorAll('button'))
@@ -263,11 +261,11 @@ describe('Buyer criteria editor inside atomic action form', () => {
           }),
       }),
     )
-    change(host.querySelector('select'), 'Rent')
+    host.querySelector('[data-choice-value="Rent"]').click()
     await settle()
     expect(draft.interestCategory).toBe('Resale')
     expect(draft.dealType).toBe('Rent')
-    expect(host.querySelectorAll('select')[1].value).toBe('Rent')
+    expect(host.querySelector('[data-choice-value="Rent"][aria-pressed="true"]')).not.toBeNull()
   })
 })
 
@@ -341,15 +339,24 @@ describe('Buyer guided action and pending Unit picker', () => {
     await settle()
     expect(host.textContent).not.toContain('UNRELATED')
     expect(host.textContent).toContain('Domestic')
-    change(host.querySelector('[data-doctype="Real Estate Destination"]'), 'D1')
+    expect(host.textContent).not.toContain('Maximum Total Budget')
+    expect(host.textContent).not.toContain('Requirement resolution')
+    expect(host.textContent).not.toContain('Next Action')
+    expect(host.querySelector('[data-action-scroll] [data-action-footer]')).toBeNull()
+    expect(host.querySelector('form > [data-action-footer]')).not.toBeNull()
+    host.querySelector('[data-choice-value="D1"]').click()
     await settle()
+    expect(host.textContent).not.toContain('Next Action')
     const budget = [...host.querySelectorAll('label')]
       .find((node) => node.textContent.includes('Maximum Total Budget'))
       .querySelector('input')
     budget.value = '100'
     budget.dispatchEvent(new Event('input', { bubbles: true }))
-    host.querySelector('input[type="checkbox"][class="mt-1"]').click()
+    const resolution = [...host.querySelectorAll('.property-choice')].find((node) => node.textContent.includes('Requirement resolution'))
+    resolution.querySelector('[data-choice-value="true"]').click()
     await settle()
+    expect(host.textContent).toContain('Next Action')
+    expect(host.textContent).not.toContain('Next Action Timing')
     host
       .querySelector('form')
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -388,12 +395,7 @@ describe('Buyer guided action and pending Unit picker', () => {
     await settle()
     expect(host.textContent).toContain('1 unit(s) selected')
     expect(host.textContent).toContain('Saved criteria are locked')
-    const next = [...host.querySelectorAll('select')].find((node) =>
-      [...node.options].some(
-        (option) => option.value === 'Call::General Follow-up',
-      ),
-    )
-    change(next, 'Call::General Follow-up')
+    host.querySelector('[data-choice-value="Call::General Follow-up"]').click()
     await settle()
     host
       .querySelector('form')
@@ -534,6 +536,183 @@ function configureBuyerPolicy(fields, fallback = call.getMockImplementation()) {
   )
 }
 
+describe('Tactile progressive Buyer criteria', () => {
+  it('keeps unverified locations and drops only confirmed mismatches after a country change', async () => {
+    const draft = reactive({ interestCategory: 'International', internationalType: 'Real Estate',
+      internationalCountry: 'Egypt', dealType: 'Buy', typeChoices: [], placeChoices: [place, { destination: 'Archive' }] })
+    const host = mount(defineComponent({ setup: () => () => h(BuyerRequirementCriteria, {
+      persisted: true, modelValue: draft, 'onUpdate:modelValue': (values) => Object.assign(draft, values),
+    }) }))
+    await settle()
+    expect(draft.placeChoices).toHaveLength(2)
+    draft.internationalCountry = 'Jordan'
+    await settle()
+    expect(draft.placeChoices.map((row) => row.destination)).toEqual(['Archive'])
+    expect(host.querySelector('[data-choice-value="D1"]')).toBeNull()
+    expect(host.textContent).toContain('Removed destinations outside the selected country')
+    const saved = { ...draft, placeChoices: [place] }
+    const locked = mount(BuyerRequirementCriteria, { modelValue: saved, persisted: true, readOnly: true })
+    const update = vi.fn()
+    mount(BuyerRequirementCriteria, { modelValue: saved, 'onUpdate:modelValue': update })
+    await settle()
+    expect(locked.querySelector('[role="alert"]').textContent).toContain('Choose destinations in the selected country')
+    expect(saved.placeChoices).toEqual([place])
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ placeChoices: [] }))
+  })
+  it('clears follow-up outcome and next action on correction to Wrong Number', async () => {
+    const host = mount(LeadUnifiedActionDialog, { modelValue: true, leadId: 'LEAD', lead: { party_type: 'Buyer' },
+      context: { qualification: 'Interested', allowed_next_actions: [{ action_type: 'Call', purpose: 'General Follow-up' }] },
+      action: { name: 'ACT', action_type: 'Call', purpose: 'General Follow-up' } })
+    await settle()
+    const choose = async (value) => { host.querySelector(`[data-choice-value="${value}"]`).click(); await settle() }
+    await choose('Answered')
+    await choose('Completed')
+    await choose('Call::General Follow-up')
+    expect(host.textContent).toContain('Next Action Timing')
+    await choose('Wrong Number')
+    expect(host.textContent).not.toContain('Next Action')
+    expect(host.textContent).not.toContain('Follow-up Outcome')
+    await choose('Answered')
+    expect(host.querySelector('[data-choice-value="Completed"]').getAttribute('aria-pressed')).toBe('false')
+    expect(host.textContent).not.toContain('Next Action Timing')
+  })
+  it('allows an incomplete broad search before Destination or optional criteria are filled', async () => {
+    configureBuyerPolicy({ developer: { mode: 'Required' }, nanny: { mode: 'Required' } })
+    const host = mount(LeadUnifiedActionDialog, { modelValue: true, leadId: 'LEAD', lead: { party_type: 'Buyer' }, action: { action_type: 'Add Interest', purpose: 'Requirements Discovery' } })
+    await settle()
+    button(host, 'Find Matching Units').click()
+    await settle()
+    const preview = call.mock.calls.find(([method]) => method.endsWith('get_smart_matched_units'))
+    expect(preview[1].place_choices).toEqual([])
+    expect(preview[1].type_choices).toEqual([])
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(call.mock.calls.some(([method]) => method.endsWith('submit_lead_action_bundle'))).toBe(false)
+  })
+  it('retains international non-property history while omitting inactive property fields from its edit payload', async () => {
+    const interest = { name: 'INT', workflow_status: 'Requested', interest_category: 'International', international_type: 'Stocks', international_country: 'Egypt', type_choices: [type], place_choices: [place], min_beds: -1, requested_delivery_date: 'invalid-old-date', requested_budget: -50 }
+    const host = mount(BuyerRequirementEditDialog, { modelValue: true, leadId: 'LEAD', interest })
+    await settle()
+    expect(host.querySelector('[data-choice-value="D1"]')).toBeNull()
+    host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+    const update = call.mock.calls.find(([method]) => method.endsWith('update_interest_record'))
+    const payload = JSON.parse(update[1].interest_data)
+    expect(payload.international_type).toBe('Stocks')
+    expect(payload.international_country).toBe('Egypt')
+    expect(payload).not.toHaveProperty('place_choices')
+    expect(payload).not.toHaveProperty('min_beds')
+    expect(payload).not.toHaveProperty('buyer_budget')
+    expect(interest.place_choices).toEqual([place])
+  })
+  it('keeps Destination cards, exposes compound without an optional developer and clears back to broad', async () => {
+    configureBuyerPolicy({ destination: { widget: 'segmented', grid_columns: 4, badge: 'hide' } })
+    const draft = reactive({ interestCategory: 'Resale', dealType: 'Buy', typeChoices: [], placeChoices: [], nanny: 'Any' })
+    const host = mount(defineComponent({ setup: () => () => h(BuyerRequirementCriteria, { modelValue: draft, 'onUpdate:modelValue': (values) => Object.assign(draft, values) }) }))
+    await settle()
+    const destination = host.querySelector('[data-choice-value="D1"]')
+    expect(destination.classList.contains('choice-card')).toBe(true)
+    expect(host.textContent).not.toContain('Egypt')
+    expect(host.querySelector('[data-buyer-policy-field="project"]')).toBeNull()
+    destination.click()
+    await settle()
+    expect(draft.typeChoices).toEqual([])
+    expect(draft.placeChoices).toEqual([{ destination: 'D1', developer: '', project: '' }])
+    const compound = host.querySelector('[data-buyer-policy-field="project"]')
+    expect(compound).not.toBeNull()
+    compound.querySelector('[data-choice-value="P1"]').click()
+    await settle()
+    expect(draft.placeChoices).toEqual([place])
+    host.querySelector('[data-buyer-policy-field="project"] [data-choice-value="P1"]').click()
+    await settle()
+    expect(draft.placeChoices).toEqual([{ destination: 'D1', developer: 'DEV1', project: '' }])
+    host.querySelector('[data-buyer-policy-field="developer"] [data-choice-value="DEV1"]').click()
+    await settle()
+    expect(draft.placeChoices).toEqual([{ destination: 'D1', developer: '', project: '' }])
+  })
+  it('auto-selects a sole valid type only after fresh parent intent, not saved or broad clears', async () => {
+    const draft = reactive({ interestCategory: 'Resale', dealType: 'Buy', typeChoices: [], placeChoices: [] })
+    const host = mount(defineComponent({ setup: () => () => h(BuyerRequirementCriteria, { modelValue: draft, 'onUpdate:modelValue': (values) => Object.assign(draft, values) }) }))
+    await settle()
+    host.querySelector('[data-choice-value="CAT"]').click()
+    await settle()
+    expect(draft.typeChoices).toEqual([type])
+    host.querySelector('[data-choice-value="APT"]').click()
+    await settle()
+    expect(draft.typeChoices).toEqual([{ unit_category: 'CAT', unit_type: '' }])
+    await settle()
+    expect(draft.typeChoices[0].unit_type).toBe('')
+    const saved = mount(BuyerRequirementCriteria, { persisted: true, modelValue: draft })
+    await settle()
+    expect(saved.querySelector('[data-choice-value="APT"]').getAttribute('aria-pressed')).toBe('false')
+  })
+  it('offers inline lookup retry without losing saved sibling alternatives', async () => {
+    const fallback = call.getMockImplementation()
+    let failed = true
+    call.mockImplementation((method, params) => method.endsWith('get_requirement_choice_options') && failed ? Promise.reject(new Error('Choices offline')) : fallback(method, params))
+    const draft = reactive({ interestCategory: 'Resale', dealType: 'Buy', typeChoices: [type], placeChoices: [place, { destination: 'D2' }] })
+    const host = mount(BuyerRequirementCriteria, { persisted: true, modelValue: draft })
+    await settle()
+    expect(host.querySelector('[role="alert"]').textContent).toContain('Choices offline')
+    expect(draft.placeChoices).toHaveLength(2)
+    failed = false
+    button(host, 'Retry linked choices').click()
+    await settle()
+    expect(host.querySelector('[role="alert"]')).toBeNull()
+    expect(draft.placeChoices).toHaveLength(2)
+  })
+  it('excludes new hidden filters from preview without requiring optional fields', async () => {
+    configureBuyerPolicy({ min_beds: { mode: 'Hidden' }, nanny: { mode: 'Hidden' }, finishing_type: { mode: 'Hidden' } })
+    const host = mount(LeadUnifiedActionDialog, { modelValue: true, leadId: 'LEAD', lead: { party_type: 'Buyer', preferred_destination: 'D1' }, action: { action_type: 'Add Interest', purpose: 'Requirements Discovery' } })
+    await settle()
+    button(host, 'Find Matching Units').click()
+    await settle()
+    const preview = call.mock.calls.find(([method]) => method.endsWith('get_smart_matched_units'))
+    expect(preview[1]).not.toHaveProperty('min_beds')
+    expect(preview[1]).not.toHaveProperty('nanny')
+    expect(preview[1]).not.toHaveProperty('finishing_type')
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+  it('submits Requested Unit once with empty Units, locks fields and retains failure draft for idempotent retry', async () => {
+    const fallback = call.getMockImplementation()
+    let rejectSave
+    let failed = true
+    call.mockImplementation((method, params) => method.endsWith('submit_lead_action_bundle') && failed ? new Promise((_resolve, reject) => { rejectSave = reject }) : fallback(method, params))
+    const host = mount(LeadUnifiedActionDialog, { modelValue: true, leadId: 'LEAD', lead: { party_type: 'Buyer' }, action: { action_type: 'Add Interest', purpose: 'Requirements Discovery' } })
+    await settle()
+    host.querySelector('[data-choice-value="D1"]').click()
+    await settle()
+    const budget = [...host.querySelectorAll('label')].find((node) => node.textContent.includes('Maximum Total Budget')).querySelector('input')
+    budget.value = '100'
+    budget.dispatchEvent(new Event('input', { bubbles: true }))
+    const resolution = [...host.querySelectorAll('.property-choice')].find((node) => node.textContent.includes('Requirement resolution'))
+    resolution.querySelector('[data-choice-value="true"]').click()
+    await settle()
+    host.querySelector('[data-choice-value="Call::General Follow-up"]').click()
+    await settle()
+    expect(host.textContent).toContain('Next Action Timing')
+    const form = host.querySelector('form')
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    submit(); submit()
+    await settle()
+    let writes = call.mock.calls.filter(([method]) => method.endsWith('submit_lead_action_bundle'))
+    expect(writes).toHaveLength(1)
+    const bundle = JSON.parse(writes[0][1].bundle)
+    expect(bundle.interest.requested_unit).toBe(1)
+    expect(bundle.interest.units).toEqual([])
+    expect(host.querySelector('[data-action-scroll] > fieldset').disabled).toBe(true)
+    rejectSave(new Error('Request save refused'))
+    await settle()
+    expect(host.querySelector('[role="alert"]').textContent).toContain('Request save refused')
+    expect(host.querySelector('[data-choice-value="D1"]').getAttribute('aria-pressed')).toBe('true')
+    failed = false
+    submit()
+    await settle()
+    writes = call.mock.calls.filter(([method]) => method.endsWith('submit_lead_action_bundle'))
+    expect(writes).toHaveLength(2)
+    expect(JSON.parse(writes[1][1].bundle).client_request_id).toBe(bundle.client_request_id)
+  })
+})
+
 describe('Buyer form policy mounted integrations', () => {
   it('removes hidden fields from the DOM, applies order/label and clears only new-draft constraints', async () => {
     configureBuyerPolicy({
@@ -562,10 +741,9 @@ describe('Buyer form policy mounted integrations', () => {
       host.querySelector('[data-buyer-policy-field="finishing_type"]'),
     ).toBeNull()
     expect(draft.preferredFinishing).toBe('')
-    expect(
-      host.querySelector('[data-buyer-policy-field]').dataset.buyerPolicyField,
-    ).toBe('min_beds')
+    expect(host.querySelector('[data-buyer-policy-field="min_beds"]').style.order).toBe('1')
     expect(host.textContent).toContain('Bedrooms needed *')
+    expect(host.textContent.match(/Bedrooms needed/g)).toHaveLength(1)
     expect(
       host.querySelector('[data-buyer-policy-field="min_beds"] input').required,
     ).toBe(false)

@@ -66,8 +66,9 @@
           </div>
         </div>
 
-        <div class="rounded-lg bg-surface-gray-1 p-3">
+        <fieldset :disabled="submitting" class="min-w-0 rounded-lg bg-surface-gray-1 p-3">
           <BuyerRequirementCriteria
+            ref="buyerCriteria"
             :persisted="Boolean(interestId)"
             :read-only="Boolean(interestId)"
             :locked="Boolean(interestId)"
@@ -82,40 +83,21 @@
                 v-model="search"
                 type="search"
                 class="picker-input"
+                @keydown.enter.prevent.stop
                 @keyup.enter.prevent="fetchUnits()"
-            /></label>
+              /></label>
           </div>
           <fieldset :disabled="Boolean(interestId)" class="min-w-0 mt-4 grid gap-3 md:grid-cols-2">
-            <label
+            <PropertyChoice
               v-if="interestId && draft.interestCategory !== 'International'"
-              class="picker-label"
-              >{{ __('Smart Match Scope (domestic only)')
-              }}<select
-                v-model="draft.inventorySearchScope"
-                :disabled="isRent"
-                class="picker-input"
-              >
-                <option
-                  v-for="scope in searchScopes"
-                  :key="scope"
-                  :value="scope"
-                >
-                  {{ __(scope) }}
-                </option>
-              </select></label
-            >
+              v-model="draft.inventorySearchScope"
+              widget="segmented"
+              :label="__('Smart Match Scope (domestic only)')"
+              :options="searchScopes.map((value) => ({ value, label: __(value) }))"
+              :disabled="isRent || Boolean(interestId)"
+            />
             <template v-if="draft.interestCategory === 'International'">
-              <label class="picker-label"
-                >{{ __('International Category')
-                }}<select
-                  v-model="draft.internationalType"
-                  class="picker-input"
-                >
-                  <option value="Real Estate">{{ __('Real Estate') }}</option>
-                  <option value="Stocks">{{ __('Stocks') }}</option>
-                  <option value="Charity Work">{{ __('Charity Work') }}</option>
-                </select></label
-              >
+              <PropertyChoice v-model="draft.internationalType" widget="pills" :label="__('International Category')" :options="['Real Estate', 'Stocks', 'Charity Work'].map((value) => ({ value, label: __(value) }))" :disabled="Boolean(interestId)" />
               <LinkControl
                 v-model="draft.internationalCountry"
                 doctype="Country"
@@ -123,12 +105,12 @@
               />
             </template>
             <CurrencyBudgetInput
-              v-if="isRent"
+              v-if="propertyCriteria && isRent"
               v-model="draft.rentBudget"
               :label="__('Maximum Monthly Rent')"
               :currency="activeCurrency"
             />
-            <template v-else>
+            <template v-else-if="propertyCriteria">
               <CurrencyBudgetInput
                 v-model="draft.buyerBudget"
                 :label="__('Maximum Total Budget')"
@@ -146,6 +128,7 @@
               />
             </template>
             <LinkControl
+              v-if="propertyCriteria"
               v-model="draft.budgetCurrency"
               doctype="Currency"
               :label="__('Budget Currency')"
@@ -160,12 +143,7 @@
               <p class="text-xs text-ink-gray-5">
                 {{ categoryHint }}
               </p>
-              <label
-                class="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium text-ink-gray-7"
-              >
-                <input v-model="strictFilters" type="checkbox" />
-                {{ __('Exact filters only') }}
-              </label>
+              <PropertyChoice v-model="strictFilters" class="mt-2" widget="segmented" :label="__('Matching approach')" :options="[{ value: false, label: __('Smart alternatives') }, { value: true, label: __('Exact filters only') }]" />
               <p class="mt-1 text-xs text-ink-gray-5">
                 {{
                   strictFilters
@@ -194,7 +172,9 @@
               />
             </div>
           </div>
-        </div>
+        </fieldset>
+
+        <p v-if="matchError" role="alert" class="rounded-lg bg-surface-red-1 p-3 text-sm text-ink-red-3">{{ matchError }} <button type="button" class="underline" @click="fetchUnits()">{{ __('Retry matches') }}</button></p>
 
         <div v-if="loading" class="py-12 text-center text-sm text-ink-gray-6">
           {{ __('Loading matching properties...') }}
@@ -227,8 +207,10 @@
                 ? 'border-outline-blue-2 bg-surface-blue-1 ring-1 ring-outline-blue-1'
                 : 'border-outline-gray-2 bg-surface-white'
             "
+            :aria-pressed="isSelected(unit)"
             @click="toggleUnit(unit)"
-            @keydown.enter.prevent="toggleUnit(unit)"
+            @keydown.enter.self.prevent="toggleUnit(unit)"
+            @keydown.space.self.prevent="toggleUnit(unit)"
           >
             <p v-if="unit.delivery_date" class="mb-2 text-xs text-ink-gray-6">
               {{ __('Expected Delivery') }}: {{ formatDeliveryMonth(unit.delivery_date) }} · {{ unit.delivery_status || '—' }}
@@ -391,6 +373,7 @@ import { formatDeliveryMonth } from '@/utils/deliveryMonth'
 import BuyerRequirementCriteria from '@/components/BuyerRequirementCriteria.vue'
 import CurrencyBudgetInput from '@/components/Controls/CurrencyBudgetInput.vue'
 import LinkControl from '@/components/Controls/Link.vue'
+import PropertyChoice from '@/components/Controls/PropertyChoice.vue'
 import {
   INVENTORY_SEARCH_SCOPES,
   buildInterestCriteriaPayload,
@@ -453,6 +436,7 @@ const show = defineModel({ type: Boolean, default: false })
 const router = useRouter()
 const loading = ref(false)
 const submitting = ref(false)
+const matchError = ref('')
 const units = ref([])
 const selectedUnits = ref([])
 const selectedRecords = ref(new Map())
@@ -463,6 +447,7 @@ const currency = ref('')
 const search = ref('')
 const committed = ref(false)
 const draft = reactive({ typeChoices: [], placeChoices: [] })
+const buyerCriteria = ref(null)
 const filterOptions = reactive({
   finishingTypes: [
     'Core & Shell',
@@ -474,6 +459,7 @@ const filterOptions = reactive({
 const searchScopes = INVENTORY_SEARCH_SCOPES
 const localCategory = computed(() => buyerInventoryLabel(draft))
 const isRent = computed(() => draft.dealType === 'Rent')
+const propertyCriteria = computed(() => draft.interestCategory !== 'International' || draft.internationalType === 'Real Estate')
 const activeCurrency = computed(() => draft.budgetCurrency || currency.value)
 const categoryHint = computed(() =>
   isRent.value
@@ -501,7 +487,7 @@ let matchRequest = 0
 let optionRequest = 0
 let initializing = false
 function applyCriteria(value) {
-  if (!props.interestId) Object.assign(draft, value)
+  if (!props.interestId && !submitting.value) Object.assign(draft, value)
 }
 function applySource(source = {}) {
   const snapshot = requestSnapshot(source)
@@ -530,6 +516,7 @@ function isSelected(unit) {
   return selectedUnits.value.includes(unit.name)
 }
 function toggleUnit(unit) {
+  if (submitting.value || committed.value) return
   selectedRecords.value.set(unit.name, unit)
   if (props.selectionMode === 'single') {
     selectedUnits.value = [unit.name]
@@ -600,31 +587,36 @@ async function fetchFilterOptions() {
   }
 }
 async function fetchUnits({ hydrateProfile = false } = {}) {
+  const request = ++matchRequest
+  matchError.value = ''
   if (
     draft.interestCategory === 'International' &&
     draft.internationalType !== 'Real Estate'
   ) {
     units.value = []
+    loading.value = false
     return
   }
+  const criteriaDraft = buyerCriteria.value?.criteriaDraft() || draft
   if (
-    draft.minBeds !== '' &&
-    draft.minBeds !== undefined &&
-    normalizeMinBeds(draft.minBeds) === null
+    criteriaDraft.minBeds !== '' &&
+    criteriaDraft.minBeds !== undefined && criteriaDraft.minBeds !== null &&
+    normalizeMinBeds(criteriaDraft.minBeds) === null
   ) {
-    toast.error(__('Minimum beds must be a whole number, zero or greater.'))
+    matchError.value = __('Minimum beds must be a whole number, zero or greater.')
+    loading.value = false
+    toast.error(matchError.value)
     return
   }
-  const request = ++matchRequest
   loading.value = true
   const criteria = hydrateProfile || props.interestId
     ? {}
     : {
-        ...linkedCriteriaPayload(draft),
-        min_beds: normalizeMinBeds(draft.minBeds) ?? '',
+        ...linkedCriteriaPayload(criteriaDraft),
+        min_beds: normalizeMinBeds(criteriaDraft.minBeds) ?? '',
         international_type: draft.internationalType || '',
         international_country: draft.internationalCountry || '',
-        finishing_type: draft.preferredFinishing || '',
+        finishing_type: criteriaDraft.preferredFinishing || '',
         max_price: isRent.value ? null : (draft.buyerBudget ?? ''),
         rent_budget: isRent.value ? (draft.rentBudget ?? '') : null,
         down_payment_budget: isRent.value
@@ -633,7 +625,7 @@ async function fetchUnits({ hydrateProfile = false } = {}) {
         monthly_installment_budget: isRent.value
           ? null
           : (draft.monthlyInstallmentBudget ?? ''),
-        delivery_date: draft.preferredDeliveryDate || '',
+        delivery_date: criteriaDraft.preferredDeliveryDate || '',
         budget_currency: activeCurrency.value || null,
       }
   try {
@@ -649,7 +641,7 @@ async function fetchUnits({ hydrateProfile = false } = {}) {
           draft.dealType,
         ),
         ...(hydrateProfile || props.interestId ? {} : { deal_type: draft.dealType }),
-        ...criteria,
+        ...(buyerCriteria.value?.criteriaPayload(criteria) || criteria),
         search: search.value || null,
         include_unit: props.includeUnit || null,
         strict_filters: strictFilters.value ? 1 : 0,
@@ -667,13 +659,13 @@ async function fetchUnits({ hydrateProfile = false } = {}) {
       if (selectedUnits.value.includes(unit.name))
         selectedRecords.value.set(unit.name, unit)
   } catch (error) {
-    if (request !== matchRequest) return
+    if (request !== matchRequest || !show.value) return
     units.value = []
-    toast.error(
+    matchError.value =
       error.messages?.[0] ||
         error.message ||
-        __('Could not load matching properties.'),
-    )
+        __('Could not load matching properties. Your criteria are retained.')
+    toast.error(matchError.value)
   } finally {
     if (request === matchRequest) loading.value = false
   }
@@ -684,17 +676,19 @@ async function resetToLeadProfile() {
 async function initializePicker() {
   initializing = true
   search.value = ''
+  matchError.value = ''
   strictFilters.value = false
   const source = props.interestId ? props.initialCriteria : (props.pendingDraft ?? props.initialCriteria)
   applySource(source)
   await fetchFilterOptions()
+  if (!show.value) { initializing = false; return }
   await fetchUnits({
     hydrateProfile: !props.pendingDraft && !Object.keys(source).length,
   })
   initializing = false
 }
 function submitSelection() {
-  if (submitting.value) return
+  if (submitting.value || committed.value || !show.value) return
   const records = selectedUnits.value
     .map((name) => selectedRecords.value.get(name))
     .filter(Boolean)
@@ -702,7 +696,7 @@ function submitSelection() {
   submitting.value = true
   // Only hand the pending choice back; never mutate Interests in a picker.
   emit('criteria-change', {
-    ...buildInterestCriteriaPayload(draft),
+    ...(buyerCriteria.value?.criteriaPayload(buildInterestCriteriaPayload(buyerCriteria.value?.criteriaDraft() || draft)) || buildInterestCriteriaPayload(draft)),
     international_type: draft.internationalType,
     international_country: draft.internationalCountry,
   })
@@ -722,10 +716,22 @@ watch(
       draft.inventorySearchScope,
       draft.minBeds,
       draft.nanny,
+      draft.dealType,
+      draft.interestCategory,
+      draft.internationalType,
+      draft.internationalCountry,
+      draft.buyerBudget,
+      draft.rentBudget,
+      draft.downPaymentBudget,
+      draft.monthlyInstallmentBudget,
+      draft.preferredDeliveryDate,
+      draft.preferredFinishing,
+      draft.budgetCurrency,
     ]),
   () => {
     if (!initializing) {
       matchRequest += 1
+      loading.value = false
       clearIncompatibleSelections()
     }
   },
@@ -768,5 +774,9 @@ onBeforeUnmount(() => {
 }
 .picker-input {
   @apply h-9 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8;
+}
+@media (prefers-reduced-motion: reduce) {
+  .transition { transition: none; }
+  [role='button']:active { transform: none; }
 }
 </style>

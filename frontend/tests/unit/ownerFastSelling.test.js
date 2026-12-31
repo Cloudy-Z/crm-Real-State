@@ -20,8 +20,9 @@ describe('Owner Fast Selling summary', () => {
       expect(cards[0].textContent).not.toContain('Fast Selling')
       expect(cards[1].textContent).toContain('Fast Selling')
       expect(cards[1].textContent).toContain('Ready for inventory')
-      expect(cards[1].textContent).toContain('Private sales packet incomplete')
-      expect(cards[1].textContent).toMatch(/building design/i)
+      expect(cards[1].textContent).toContain('Listing Documents')
+      expect(cards[1].textContent).toContain('does not replace Owner approval')
+      expect(cards[1].textContent).not.toContain('Private sales packet')
       units.value = [units.value[0]]
       await nextTick()
       expect(el.textContent).not.toContain('Fast Selling')

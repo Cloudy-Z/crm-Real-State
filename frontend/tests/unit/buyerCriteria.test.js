@@ -12,6 +12,14 @@ import {
   suggestionReviewAction,
   typeChoicesFrom,
   unitMatchesLinkedChoices,
+  buyerChoicePresentation,
+  buyerDraftForPolicy,
+  buyerPayloadForPolicy,
+  setBuyerCategories,
+  setBuyerTypes,
+  setBuyerDestinations,
+  setBuyerDevelopers,
+  setBuyerProjects,
 } from '../../src/utils/buyerCriteria'
 import {
   buildInterestCriteriaPayload,
@@ -247,6 +255,34 @@ describe('Buyer linked alternatives', () => {
     })
     oldResolve({ projects: [placeA] })
     expect(await old).toBeNull()
+  })
+  it('inherits valid choice presentation, rejects invalid overrides and hides metadata', () => {
+    const schema = { fields: { destination: { widget: 'search', grid_columns: 4, badge: 'hide' }, nanny: { widget: 'bad', grid_columns: 0, badge: '' } } }
+    expect(buyerChoicePresentation(schema, 'destination', { widget: 'cards' })).toEqual({ widget: 'search', gridColumns: 4, badge: false })
+    expect(buyerChoicePresentation(schema, 'nanny', { widget: 'segmented', gridColumns: 2, badge: false })).toEqual({ widget: 'segmented', gridColumns: 2, badge: false })
+    expect(buyerChoicePresentation({ fields: { destination: { grid_columns: 1.5 } } }, 'destination').gridColumns).toBe(3)
+  })
+  it('removes only selected parents and clears children back to broad branches', () => {
+    expect(setBuyerCategories([typeA, { unit_category: 'OTHER', unit_type: '' }], ['OTHER'])).toEqual([{ unit_category: 'OTHER', unit_type: '' }])
+    expect(setBuyerTypes([typeA], 'CAT-ID', [])).toEqual([{ unit_category: 'CAT-ID', unit_type: '' }])
+    expect(setBuyerDestinations([placeA, placeB], ['COAST-ID'])).toEqual([placeB])
+    expect(setBuyerDevelopers([placeA, placeB], 'CAIRO-ID', [])).toEqual([placeB, { destination: 'CAIRO-ID', developer: '', project: '' }])
+    expect(setBuyerProjects([placeA, placeB], 'CAIRO-ID', [], [])).toEqual([placeB, { destination: 'CAIRO-ID', developer: 'DEV-A-ID', project: '' }])
+  })
+  it('resolves a Compound to its real parents without creating cross-products or deleting explicit broad alternatives', () => {
+    const broad = { destination: 'CAIRO-ID', developer: '', project: '', keep_broad: 1 }
+    const result = setBuyerProjects([broad, placeB], 'CAIRO-ID', ['COMPOUND-A-ID'], [{ name: 'COMPOUND-A-ID', destination: 'CAIRO-ID', developer: 'DEV-A-ID' }])
+    expect(result).toEqual([broad, placeB, placeA])
+    expect(setBuyerProjects(result, 'CAIRO-ID', ['UNKNOWN'], [])).toContainEqual(broad)
+    expect(setBuyerTypes([{ unit_category: 'CAT-ID', unit_type: '', keep_broad: 1 }], 'CAT-ID', ['APT-ID'])).toContainEqual({ unit_category: 'CAT-ID', unit_type: '', keep_broad: 1 })
+  })
+  it('excludes hidden fresh filters from validation and payload without changing saved history', () => {
+    const schema = { fields: { min_beds: { mode: 'Hidden' }, finishing_type: { mode: 'Hidden' } } }
+    const draft = { minBeds: 0, preferredFinishing: 'Old' }
+    expect(buyerDraftForPolicy(draft, schema)).toEqual({ minBeds: '', preferredFinishing: '' })
+    expect(buyerDraftForPolicy(draft, schema, true)).toEqual(draft)
+    expect(buyerPayloadForPolicy({ min_beds: 0, finishing_type: 'Old', place_choices: [placeA] }, schema)).toEqual({ place_choices: [placeA] })
+    expect(draft).toEqual({ minBeds: 0, preferredFinishing: 'Old' })
   })
 })
 

@@ -59,7 +59,8 @@ const routes = [
   {
     path: '/leads/:leadId',
     name: 'Lead',
-    component: () => import(`@/pages/${handleMobileView('Lead')}.vue`),
+    // Share workflow locks, popup submission and the same deep links on phones.
+    component: () => import('@/pages/Lead.vue'),
     props: true,
   },
   {

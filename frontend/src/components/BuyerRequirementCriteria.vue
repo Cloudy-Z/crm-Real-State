@@ -1,8 +1,8 @@
 <template>
-  <fieldset :disabled="readOnly" class="min-w-0 space-y-4">
+  <fieldset :disabled="readOnly" class="buyer-criteria min-w-0 space-y-4">
     <p
       v-if="legacyCategory"
-      class="rounded bg-surface-amber-1 p-3 text-xs text-ink-amber-3"
+      class="rounded-lg bg-surface-amber-1 p-3 text-xs text-ink-amber-3"
     >
       {{ __('Historical requirement') }}: {{ legacyCategory }}.
       {{
@@ -11,342 +11,348 @@
         )
       }}
     </p>
-    <label class="criteria-label">
-      {{ __('Category') }} *
-      <select
-        :value="modelValue.dealType"
-        class="criteria-input"
-        :disabled="locked"
-        @change="changeDeal($event.target.value)"
-      >
-        <option value="Buy">{{ __('Buy') }}</option>
-        <option v-if="policy.market?.resale_rent !== false || modelValue.dealType === 'Rent'" value="Rent">{{ __('Rent') }}</option>
-      </select>
-    </label>
-    <div class="grid gap-4 md:grid-cols-2">
-      <div v-if="propertyCriteria" class="space-y-2 md:col-span-2">
-        <LinkControl
-          :model-value="''"
-          doctype="Real Estate Unit Category"
-          :label="__('1. Unit Category — add acceptable categories')"
-          @update:model-value="addCategory"
-        />
-        <div class="flex flex-wrap gap-2">
-          <button
+    <PropertyChoice
+      :model-value="modelValue.dealType"
+      :label="`${__(field('deal_type').label)} *`"
+      :options="dealOptions"
+      v-bind="presentation('deal_type', 'segmented')"
+      :disabled="locked || readOnly"
+      @update:model-value="changeDeal"
+    />
+    <div class="grid min-w-0 gap-4 md:grid-cols-2">
+      <PropertyChoice
+        v-if="propertyCriteria"
+        class="md:col-span-2"
+        :model-value="categories"
+        :options="categoryOptions"
+        :label="__(field('unit_category').label)"
+        v-bind="presentation('unit_category', 'pills')"
+        multiple
+        clearable
+        :loading="loading"
+        :disabled="readOnly"
+        @update:model-value="changeCategories"
+      />
+      <PropertyChoice
+        class="md:col-span-2"
+        :model-value="inventoryLabel"
+        :label="__(field('inventory_type').label)"
+        :options="inventoryOptions"
+        v-bind="presentation('inventory_type', 'segmented')"
+        :disabled="locked || readOnly"
+        @update:model-value="changeInventory"
+      />
+      <div v-if="propertyCriteria && categories.length" class="space-y-3 md:col-span-2">
+        <p class="criteria-label">{{ __(field('unit_type').label) }}</p>
+        <TransitionGroup name="criteria" tag="div" class="space-y-3">
+          <div
             v-for="category in categories"
             :key="category"
-            type="button"
-            class="choice-chip"
-            :aria-label="__('Remove category {0}', [category])"
-            @click="removeCategory(category)"
+            class="branch-panel"
           >
-            {{ category }} ×
-          </button>
-        </div>
-      </div>
-      <label class="criteria-label md:col-span-2">
-        {{ __('2. Market') }}
-        <select
-          :value="inventoryLabel"
-          class="criteria-input"
-          :disabled="locked"
-          @change="changeInventory($event.target.value)"
-        >
-          <option
-            v-for="inventory in inventoryOptions"
-            :key="inventory"
-            :value="inventory"
-          >
-            {{ __(inventory) }}
-          </option>
-        </select>
-      </label>
-      <div v-if="propertyCriteria" class="space-y-2 md:col-span-2">
-        <p class="criteria-label">
-          {{ __('3. Unit Type — linked alternatives') }}
-        </p>
-        <div
-          v-for="category in categories"
-          :key="category"
-          class="flex flex-wrap items-center gap-2"
-        >
-          <span class="text-xs">{{ category }}</span>
-          <select
-            class="criteria-input flex-1"
-            :value="''"
-            :aria-label="__('Add type in {0}', [category])"
-            @change="addType(category, $event)"
-          >
-            <option value="">
-              {{ __('Add type or leave category open') }}
-            </option>
-            <option
-              v-for="type in options.types.filter(
-                (item) => item.unit_category === category,
-              )"
-              :key="type.name"
-              :value="type.name"
-            >
-              {{ type.name }}
-            </option>
-          </select>
-          <button
-            type="button"
-            class="text-xs underline"
-            @click="addOpenCategory(category)"
-          >
-            {{ __('Also accept any type') }}
-          </button>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="(choice, index) in typeChoices"
-            :key="JSON.stringify(choice)"
-            type="button"
-            class="choice-chip"
-            @click="removeType(index)"
-          >
-            {{ choice.unit_category }} /
-            {{ choice.unit_type || __('Any type') }} ×
-          </button>
-        </div>
-      </div>
-      <template v-if="propertyCriteria">
-        <div class="space-y-2 md:col-span-2">
-          <LinkControl
-            :model-value="''"
-            doctype="Real Estate Destination"
-            :label="
-              __('4. Destination — add acceptable destinations (required)')
-            "
-            @update:model-value="addDestination"
-          />
-          <div class="flex flex-wrap gap-2">
+            <PropertyChoice
+              :model-value="
+                typeChoices
+                  .filter(
+                    (row) => row.unit_category === category && row.unit_type,
+                  )
+                  .map((row) => row.unit_type)
+              "
+              :options="typesFor(category)"
+              :label="__('Types in {0}', [category])"
+              v-bind="presentation('unit_type', 'pills')"
+              multiple
+              clearable
+              :loading="loading"
+              :disabled="readOnly"
+              @update:model-value="changeTypes(category, $event)"
+            />
             <button
-              v-for="destination in destinations"
-              :key="destination"
               type="button"
-              class="choice-chip"
-              @click="removePlaceParent(destination)"
-            >
-              {{ destination }} ×
-            </button>
-          </div>
-        </div>
-        <div
-          v-for="key in visiblePolicyKeys"
-          :key="key"
-          :data-buyer-policy-field="key"
-          :style="{ order: field(key).position }"
-          :class="[
-            'space-y-2',
-            ['developer', 'project'].includes(key) ? 'md:col-span-2' : '',
-          ]"
-        >
-          <p class="criteria-label">
-            {{ __(field(key).label)
-            }}{{ field(key).mode === 'Required' ? ' *' : '' }}
-          </p>
-          <template v-if="key === 'developer' || key === 'project'">
-            <div
-              v-for="destination in destinations"
-              :key="destination"
-              class="flex flex-wrap items-center gap-2"
-            >
-              <span class="text-xs">{{ destination }}</span>
-              <select
-                :value="''"
-                class="criteria-input flex-1"
-                :aria-label="
-                  key === 'developer'
-                    ? __('Add developer in {0}', [destination])
-                    : __('Add compound in {0}', [destination])
-                "
-                @change="
-                  key === 'developer'
-                    ? addDeveloper(destination, $event)
-                    : addProject(destination, $event)
-                "
-              >
-                <option value="">
-                  {{
-                    key === 'developer'
-                      ? __('Add developer or leave destination open')
-                      : __('Add Compound / Phase')
-                  }}
-                </option>
-                <template v-if="key === 'developer'">
-                  <option
-                    v-for="developer in options.developers.filter(
-                      (item) => item.destination === destination,
-                    )"
-                    :key="developer.name"
-                    :value="developer.name"
-                  >
-                    {{ developer.name }}
-                  </option>
-                </template>
-                <template v-else>
-                  <option
-                    v-for="project in projectsFor(destination)"
-                    :key="project.name"
-                    :value="project.name"
-                  >
-                    {{ project.name
-                    }}{{
-                      project.record_type === 'Phase'
-                        ? ` (${project.parent_compound})`
-                        : ''
-                    }}
-                  </option>
-                </template>
-              </select>
-              <button
-                v-if="key === 'developer'"
-                type="button"
-                class="text-xs underline"
-                @click="addOpenDestination(destination)"
-              >
-                {{ __('Also accept anywhere here') }}
-              </button>
-            </div>
-          </template>
-          <select
-            v-else-if="key === 'finishing_type'"
-            :aria-label="__(field(key).label)"
-            :value="modelValue.preferredFinishing"
-            class="criteria-input w-full"
-            @change="update({ preferredFinishing: $event.target.value })"
-          >
-            <option value="">{{ __('Any') }}</option>
-            <option
-              v-for="finishing in finishingTypes"
-              :key="finishing"
-              :value="finishing"
-            >
-              {{ __(finishing) }}
-            </option>
-          </select>
-          <MonthPicker
-            v-else-if="key === 'delivery_date'"
-            :label="__(field(key).label)"
-            :value="modelValue.preferredDeliveryDate"
-            @change="update({ preferredDeliveryDate: $event })"
-          />
-          <input
-            v-else-if="key === 'min_beds'"
-            :aria-label="__(field(key).label)"
-            type="number"
-            min="0"
-            step="1"
-            class="criteria-input w-full"
-            :value="modelValue.minBeds"
-            :placeholder="__('Any; zero is allowed')"
-            @input="update({ minBeds: $event.target.value })"
-          />
-          <select
-            v-else-if="key === 'nanny'"
-            :aria-label="__(field(key).label)"
-            class="criteria-input w-full"
-            :value="modelValue.nanny || 'Any'"
-            @change="update({ nanny: $event.target.value })"
-          >
-            <option value="Any">{{ __('Any') }}</option>
-            <option value="Required">{{ __('Required') }}</option>
-          </select>
-        </div>
-        <div class="space-y-2 md:col-span-2" style="order: 1000">
-          <div class="flex flex-wrap gap-2">
-            <button
-              v-for="(choice, index) in placeChoices"
-              :key="JSON.stringify(choice)"
-              type="button"
-              class="choice-chip"
-              @click="removePlace(index)"
+              class="broad-choice"
+              :aria-pressed="hasBroadType(category)"
+              :disabled="readOnly"
+              @click="toggleBroadType(category)"
             >
               {{
-                [choice.destination, choice.developer, choice.project]
-                  .filter(Boolean)
-                  .join(' / ')
-              }}{{
-                !choice.developer && !choice.project
-                  ? ' / ' + __('Any place')
-                  : ''
+                hasBroadType(category)
+                  ? __('Any type accepted')
+                  : __('Also accept any type')
               }}
-              ×
             </button>
           </div>
-          <p class="text-xs text-ink-gray-5">
-            {{
-              __(
-                'Each chip is an OR alternative. A Compound includes its Phases; a Phase includes only itself. Use separate requirements for different types in different places.',
-              )
-            }}
-          </p>
-          <p v-if="mixedCriteria" class="text-xs text-ink-amber-3">
-            {{
-              __(
-                'Mixed types share one set of criteria. Hidden or Required applies only when every alternative agrees; conflicting labels and order inherit defaults. Split requirements to use different criteria for different types or places.',
-              )
-            }}
-          </p>
-          <p v-if="preservedHidden.length" class="text-xs text-ink-amber-3">
-            {{
-              __(
-                'Saved hidden preferences are still active in matching and will be retained. Change classification and explicitly clear them if they no longer apply.',
-              )
-            }}
-          </p>
-          <button
-            v-if="preservedHidden.length && classificationChanged"
-            type="button"
-            class="text-xs underline"
-            @click="update(clearHiddenBuyerDraft(modelValue, policy))"
-          >
-            {{
-              __(
-                'Explicitly clear hidden preferences for the changed classification',
-              )
-            }}
-          </button>
-        </div>
-      </template>
+        </TransitionGroup>
+      </div>
+      <PropertyChoice
+        v-if="propertyCriteria"
+        class="md:col-span-2"
+        :model-value="destinations"
+        :label="`${__(field('destination').label)} *`"
+        :options="destinationOptions"
+        v-bind="presentation('destination', 'cards')"
+        multiple
+        clearable
+        :loading="loading"
+        :disabled="readOnly"
+        @update:model-value="changeDestinations"
+      />
+      <p v-if="countryConflict" role="alert" class="text-xs text-ink-red-3 md:col-span-2">
+        {{ countryConflict }}
+      </p>
+      <p v-else-if="countryNotice && propertyCountry" role="status" class="text-xs text-ink-amber-3 md:col-span-2">
+        {{ countryNotice }}
+      </p>
     </div>
-    <p v-if="policyLoading" class="text-xs text-ink-gray-5">
+    <Transition name="criteria">
+      <div v-if="propertyCriteria && showRefinements" class="space-y-3">
+        <p class="text-xs text-ink-gray-5">
+          {{
+            __(
+              'Refine only what matters. Leaving an optional preference open keeps broad matches available.',
+            )
+          }}
+        </p>
+        <div class="grid min-w-0 gap-4 md:grid-cols-2">
+          <div
+            v-for="key in visiblePolicyKeys"
+            :key="key"
+            :data-buyer-policy-field="key"
+            :style="{ order: field(key).position }"
+            :class="[
+              'space-y-2',
+              ['developer', 'project'].includes(key) ? 'md:col-span-2' : '',
+            ]"
+          >
+            <p v-if="['developer', 'project', 'delivery_date'].includes(key)" class="criteria-label">
+              {{ fieldLabel(key) }}
+            </p>
+            <template v-if="key === 'developer' || key === 'project'">
+              <TransitionGroup name="criteria" tag="div" class="space-y-3">
+                <div
+                  v-for="destination in destinations"
+                  :key="destination"
+                  class="branch-panel"
+                >
+                  <PropertyChoice
+                    :model-value="selectedChildren(destination, key)"
+                    :options="
+                      key === 'developer'
+                        ? developersFor(destination)
+                        : projectOptionsFor(destination)
+                    "
+                    :label="
+                      key === 'developer'
+                        ? __('Developers in {0}', [destination])
+                        : __('Compounds / Phases in {0}', [destination])
+                    "
+                    v-bind="
+                      presentation(key, key === 'project' ? 'cards' : 'pills')
+                    "
+                    multiple
+                    clearable
+                    :loading="loading"
+                    :disabled="readOnly"
+                    @update:model-value="
+                      key === 'developer'
+                        ? changeDevelopers(destination, $event)
+                        : changeProjects(destination, $event)
+                    "
+                  />
+                  <button
+                    v-if="key === 'developer'"
+                    type="button"
+                    class="broad-choice"
+                    :aria-pressed="hasBroadPlace(destination)"
+                    :disabled="readOnly"
+                    @click="toggleBroadPlace(destination)"
+                  >
+                    {{
+                      hasBroadPlace(destination)
+                        ? __('Anywhere here accepted')
+                        : __('Also accept anywhere here')
+                    }}
+                  </button>
+                  <template v-else>
+                    <button
+                      v-for="developer in selectedChildren(
+                        destination,
+                        'developer',
+                      )"
+                      :key="developer"
+                      type="button"
+                      class="broad-choice mr-2"
+                      :aria-pressed="hasBroadDeveloper(destination, developer)"
+                      :disabled="readOnly"
+                      @click="toggleBroadDeveloper(destination, developer)"
+                    >
+                      {{ __('Any compound from {0}', [developer]) }}
+                    </button>
+                    <p class="mt-2 text-xs text-ink-gray-5">
+                      {{
+                        __(
+                          'A developer is optional. You can choose a Compound / Phase directly, or leave this destination open.',
+                        )
+                      }}
+                    </p>
+                  </template>
+                </div>
+              </TransitionGroup>
+            </template>
+            <PropertyChoice
+              v-else-if="key === 'finishing_type'"
+              :model-value="modelValue.preferredFinishing || ''"
+              :options="finishingOptions"
+              :label="fieldLabel(key)"
+              v-bind="presentation(key, 'pills')"
+              :disabled="readOnly"
+              @update:model-value="update({ preferredFinishing: $event })"
+            />
+            <MonthPicker
+              v-else-if="key === 'delivery_date'"
+              :label="fieldLabel(key)"
+              :value="modelValue.preferredDeliveryDate"
+              :disabled="readOnly"
+              @change="update({ preferredDeliveryDate: $event })"
+            />
+            <template v-else-if="key === 'min_beds'">
+              <PropertyChoice
+                :model-value="modelValue.minBeds ?? ''"
+                :options="bedOptions"
+                :label="fieldLabel(key)"
+                v-bind="presentation(key, 'pills')"
+                :disabled="readOnly"
+                @update:model-value="update({ minBeds: $event })"
+              />
+              <label class="criteria-label"
+                >{{ __('Custom minimum (optional)')
+                }}<input
+                  :aria-label="__('Custom minimum beds')"
+                  type="number"
+                  min="0"
+                  step="1"
+                  class="criteria-input w-full"
+                  :value="modelValue.minBeds"
+                  :placeholder="__('Any; zero is allowed')"
+                  @input="update({ minBeds: $event.target.value })"
+              /></label>
+            </template>
+            <PropertyChoice
+              v-else-if="key === 'nanny'"
+              :model-value="modelValue.nanny || 'Any'"
+              :options="nannyOptions"
+              :label="fieldLabel(key)"
+              v-bind="presentation(key, 'segmented')"
+              :disabled="readOnly"
+              @update:model-value="update({ nanny: $event })"
+            />
+          </div>
+        </div>
+      </div>
+    </Transition>
+    <div v-if="propertyCriteria && (placeChoices.length || preservedHidden.length || mixedCriteria)" class="space-y-2">
+      <TransitionGroup name="criteria" tag="div" class="flex flex-wrap gap-2">
+        <button
+          v-for="(choice, index) in placeChoices"
+          :key="JSON.stringify(choice)"
+          type="button"
+          class="choice-chip"
+          :disabled="readOnly"
+          :aria-label="
+            __('Remove location alternative {0}', [
+              [choice.destination, choice.developer, choice.project]
+                .filter(Boolean)
+                .join(' / '),
+            ])
+          "
+          @click="removePlace(index)"
+        >
+          {{
+            [choice.destination, choice.developer, choice.project]
+              .filter(Boolean)
+              .join(' / ')
+          }}{{
+            !choice.developer && !choice.project ? ' / ' + __('Any place') : ''
+          }}
+          <span aria-hidden="true">×</span>
+        </button>
+      </TransitionGroup>
+      <p v-if="placeChoices.length" class="text-xs text-ink-gray-5">
+        {{
+          __(
+            'Each location is an alternative. A Compound includes its Phases; a Phase includes only itself.',
+          )
+        }}
+      </p>
+      <p v-if="mixedCriteria" class="text-xs text-ink-amber-3">
+        {{
+          __(
+            'Mixed types share one set of criteria. Hidden or Required applies only when every alternative agrees; conflicting labels and order inherit defaults. Split requirements to use different criteria for different types or places.',
+          )
+        }}
+      </p>
+      <p v-if="preservedHidden.length" class="text-xs text-ink-amber-3">
+        {{
+          __(
+            'Saved hidden preferences are still active in matching and will be retained. Change classification and explicitly clear them if they no longer apply.',
+          )
+        }}
+      </p>
+      <button
+        v-if="preservedHidden.length && classificationChanged"
+        type="button"
+        class="broad-choice"
+        :disabled="readOnly"
+        @click="update(clearHiddenBuyerDraft(modelValue, policy))"
+      >
+        {{
+          __(
+            'Explicitly clear hidden preferences for the changed classification',
+          )
+        }}
+      </button>
+    </div>
+    <p v-if="policyLoading" class="text-xs text-ink-gray-5" role="status">
       {{ __('Loading Buyer field settings…') }}
     </p>
     <p v-if="policyError" role="alert" class="text-xs text-ink-red-3">
       {{ policyError }}
-      <button type="button" class="underline" @click="loadPolicy">
+      <button type="button" class="broad-choice" @click="loadPolicy">
         {{ __('Retry field settings') }}
       </button>
     </p>
-    <p v-if="loading" class="text-xs text-ink-gray-5">
-      {{ __('Loading linked choices…') }}
+    <p v-if="error" role="alert" class="text-xs text-ink-red-3">
+      {{ error }}
+      <button type="button" class="broad-choice" @click="loadOptions">
+        {{ __('Retry linked choices') }}
+      </button>
     </p>
-    <p v-if="error" role="alert" class="text-xs text-ink-red-3">{{ error }}</p>
   </fieldset>
 </template>
 
 <script setup>
 import MonthPicker from '@/components/Controls/MonthPicker.vue'
-import LinkControl from '@/components/Controls/Link.vue'
+import PropertyChoice from '@/components/Controls/PropertyChoice.vue'
 import {
   addTypeChoice,
   addPlaceChoice,
   typeChoicesFrom,
   placeChoicesFrom,
-  removeTypeCategory,
-  removeDestination,
   buyerInventoryLabel,
   latestChoiceLoader,
-  BUYER_POLICY_FIELDS,
   buyerPolicyParams,
   buyerPolicyField,
   buyerPolicyMissing,
   clearHiddenBuyerDraft,
   hiddenBuyerCriteria,
   latestBuyerPolicyLoader,
+  buyerChoicePresentation,
+  setBuyerCategories,
+  setBuyerTypes,
+  setBuyerDestinations,
+  setBuyerDevelopers,
+  setBuyerProjects,
+  buyerDraftForPolicy,
+  buyerPayloadForPolicy,
 } from '@/utils/buyerCriteria'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { call } from 'frappe-ui'
@@ -391,29 +397,65 @@ const mixedCriteria = computed(() => {
   )
 })
 const field = (key) => buyerPolicyField(policy.value, key)
+const fieldLabel = (key) =>
+  `${__(field(key).label)}${field(key).mode === 'Required' ? ' *' : ''}`
+const presentation = (key, widget) => {
+  const result = buyerChoicePresentation(policy.value, key, { widget })
+  // Destination always has tactile cards; search may add a search box, never a list.
+  if (key === 'destination' && result.widget !== 'search')
+    result.widget = 'cards'
+  return result
+}
+const detailKeys = [
+  'developer',
+  'project',
+  'finishing_type',
+  'delivery_date',
+  'min_beds',
+  'nanny',
+]
 const visiblePolicyKeys = computed(() =>
-  Object.keys(BUYER_POLICY_FIELDS)
-    .filter((key) => field(key).mode !== 'Hidden')
+  detailKeys
+    .filter(
+      (key) =>
+        field(key).mode !== 'Hidden' &&
+        (!['developer', 'project'].includes(key) || destinations.value.length),
+    )
     .sort((a, b) => field(a).position - field(b).position),
+)
+const showRefinements = computed(
+  () =>
+    destinations.value.length ||
+    props.persisted ||
+    props.modelValue.preferredFinishing ||
+    props.modelValue.preferredDeliveryDate ||
+    props.modelValue.minBeds === 0 ||
+    props.modelValue.minBeds ||
+    props.modelValue.nanny === 'Required',
 )
 const policyLoad = latestBuyerPolicyLoader(call)
 let policyVersion = 0
+let marketInitialized = false
+let marketTouched = false
 async function loadPolicy() {
   const request = ++policyVersion
   policyLoading.value = true
   policyReady.value = false
   policyError.value = ''
-  policy.value = { fields: {}, type_settings: [] }
   try {
     const result = await policyLoad(props.modelValue)
     if (!result || request !== policyVersion) return
     policy.value = result
-    if (!props.persisted && !props.readOnly && props.modelValue.dealType !== 'Rent' &&
-        props.modelValue.interestCategory !== 'International') {
-      const scope = result.market?.buy_scope || 'Both'
-      if (props.modelValue.inventorySearchScope !== scope)
-        update({ inventorySearchScope: scope })
-    }
+    if (
+      !marketInitialized &&
+      !marketTouched &&
+      !props.persisted &&
+      !props.readOnly &&
+      props.modelValue.dealType !== 'Rent' &&
+      props.modelValue.interestCategory !== 'International'
+    )
+      update({ inventorySearchScope: result.market?.buy_scope || 'Both' })
+    marketInitialized = true
     if (initialClassification.value === null)
       initialClassification.value = JSON.stringify(
         buyerPolicyParams(props.modelValue),
@@ -439,22 +481,60 @@ async function loadPolicy() {
     if (request === policyVersion) policyLoading.value = false
   }
 }
+function criteriaDraft() {
+  return buyerDraftForPolicy(props.modelValue, policy.value, props.persisted)
+}
+function criteriaPayload(payload) {
+  const result = buyerPayloadForPolicy(payload, policy.value, props.persisted)
+  if (!propertyCriteria.value) {
+    const propertyFields = [
+      'type_choices',
+      'place_choices',
+      'min_beds',
+      'nanny',
+      'preferred_destination',
+      'preferred_unit_category',
+      'preferred_unit_type',
+      'preferred_compound',
+      'preferred_developer',
+      'preferred_finishing_type',
+      'preferred_delivery_date',
+      'buyer_budget',
+      'rent_budget',
+      'down_payment_budget',
+      'monthly_installment_budget',
+      'budget_currency',
+    ]
+    return Object.fromEntries(
+      Object.entries(result).filter(([key]) => !propertyFields.includes(key)),
+    )
+  }
+  return result
+}
 function validateForSave() {
   if (!propertyCriteria.value) return ''
+  if (countryConflict.value) return countryConflict.value
   if (!policyReady.value || policyLoading.value || policyError.value)
     return __(
       'Reload Buyer field settings before saving. Your draft is retained.',
     )
-  const missing = buyerPolicyMissing(props.modelValue, policy.value)
+  const missing = buyerPolicyMissing(criteriaDraft(), policy.value)
   return missing.length
     ? __('Complete required Buyer criteria: {0}', [
         missing.map((label) => __(label)).join(', '),
       ])
     : ''
 }
-defineExpose({ validateForSave, loadPolicy })
+defineExpose({ validateForSave, loadPolicy, criteriaDraft, criteriaPayload })
 
-const options = ref({ types: [], developers: [], projects: [] })
+const emptyOptions = () => ({
+  types: [],
+  developers: [],
+  projects: [],
+  destinations: [],
+  categories: [],
+})
+const options = ref(emptyOptions())
 const loading = ref(false)
 const error = ref('')
 const typeChoices = computed(() => typeChoicesFrom(props.modelValue))
@@ -466,131 +546,97 @@ const destinations = computed(() => [
   ...new Set(placeChoices.value.map((row) => row.destination).filter(Boolean)),
 ])
 const inventoryLabel = computed(() => buyerInventoryLabel(props.modelValue))
-const inventoryOptions = computed(() =>
+const dealOptions = computed(() => [
+  { value: 'Buy', label: __('Buy') },
+  ...(policy.value.market?.resale_rent !== false ||
   props.modelValue.dealType === 'Rent'
+    ? [{ value: 'Rent', label: __('Rent') }]
+    : []),
+])
+const inventoryOptions = computed(() =>
+  (props.modelValue.dealType === 'Rent'
     ? ['Rent']
-    : ['Domestic', 'International'],
+    : ['Domestic', 'International']
+  ).map((value) => ({ value, label: __(value) })),
 )
 const propertyCriteria = computed(
   () =>
     inventoryLabel.value !== 'International' ||
     props.modelValue.internationalType === 'Real Estate',
 )
-const update = (patch) => {
-  if (!props.readOnly) emit('update:modelValue', { ...props.modelValue, ...patch })
-}
-function changeDeal(dealType) {
-  update({
-    dealType,
-    interestCategory:
-      dealType === 'Rent'
-        ? 'Resale'
-        : props.modelValue.interestCategory === 'International'
-          ? 'International'
-          : 'Resale',
-    inventorySearchScope:
-      dealType === 'Rent' ? 'Resale' : (policy.value.market?.buy_scope || 'Both'),
-  })
-}
-function changeInventory(value) {
-  update({
-    interestCategory: value === 'International' ? 'International' : 'Resale',
-    inventorySearchScope: value === 'International' ? 'International' : (policy.value.market?.buy_scope || 'Both'),
-    dealType: value === 'Rent' ? 'Rent' : 'Buy',
-  })
-}
-function addCategory(category) {
-  if (category)
-    update({
-      typeChoices: addTypeChoice(typeChoices.value, {
-        unit_category: category,
-        unit_type: '',
-      }),
-    })
-}
-function addOpenCategory(category) {
-  update({
-    typeChoices: addTypeChoice(
-      typeChoices.value,
-      { unit_category: category, unit_type: '' },
-      true,
-    ),
-  })
-}
-function removeCategory(category) {
-  update({ typeChoices: removeTypeCategory(typeChoices.value, category) })
-}
-function addType(category, event) {
-  if (
-    !options.value.types.some(
-      (item) =>
-        item.name === event.target.value && item.unit_category === category,
-    )
+const propertyCountry = computed(() =>
+  inventoryLabel.value === 'International' && propertyCriteria.value
+    ? props.modelValue.internationalCountry || ''
+    : '',
+)
+const originalCountry = props.modelValue.internationalCountry || ''
+const countryNotice = ref('')
+const conflictingPlaces = computed(() => {
+  if (!propertyCountry.value) return []
+  // An archived or permission-filtered Destination is unknown, not evidence of
+  // a mismatch. Keep it for the authoritative check on the server.
+  const known = new Map(options.value.destinations.map((row) => [row.name, row.country]))
+  return destinations.value.filter((name) => known.get(name) && known.get(name) !== propertyCountry.value)
+})
+const countryConflict = computed(() => conflictingPlaces.value.length
+  ? __('Choose destinations in the selected country. Check: {0}', [conflictingPlaces.value.join(', ')])
+  : '')
+const withSaved = (items, names) => [
+  ...items,
+  ...names
+    .filter((name) => !items.some((item) => item.value === name))
+    .map((name) => ({ value: name, label: name, badge: __('Saved choice') })),
+]
+const categoryOptions = computed(() =>
+  withSaved(
+    options.value.categories.map((item) => ({
+      value: item.name,
+      label: item.name,
+    })),
+    categories.value,
+  ),
+)
+const destinationOptions = computed(() =>
+  withSaved(
+    options.value.destinations
+      .filter(
+        (item) =>
+          inventoryLabel.value !== 'International' ||
+          !props.modelValue.internationalCountry ||
+          item.country === props.modelValue.internationalCountry,
+      )
+      .map((item) => ({
+        value: item.name,
+        label: item.name,
+        badge: item.destination_code,
+        description: item.country,
+      })),
+    destinations.value,
+  ),
+)
+const typesFor = (category) =>
+  withSaved(
+    options.value.types
+      .filter((item) => item.unit_category === category)
+      .map((item) => ({ value: item.name, label: item.name })),
+    typeChoices.value
+      .filter((row) => row.unit_category === category && row.unit_type)
+      .map((row) => row.unit_type),
   )
-    return
-  update({
-    typeChoices: addTypeChoice(typeChoices.value, {
-      unit_category: category,
-      unit_type: event.target.value,
-    }),
-  })
-  event.target.value = ''
-}
-function removeType(index) {
-  update({ typeChoices: typeChoices.value.filter((_, i) => i !== index) })
-}
-function addDestination(destination) {
-  if (destination)
-    update({
-      placeChoices: addPlaceChoice(placeChoices.value, {
-        destination,
-        developer: '',
-        project: '',
-      }),
-    })
-}
-function addOpenDestination(destination) {
-  update({
-    placeChoices: addPlaceChoice(
-      placeChoices.value,
-      { destination, developer: '', project: '' },
-      true,
-    ),
-  })
-}
-function removePlaceParent(destination) {
-  update({ placeChoices: removeDestination(placeChoices.value, destination) })
-}
-function removePlace(index) {
-  update({ placeChoices: placeChoices.value.filter((_, i) => i !== index) })
-}
-function addDeveloper(destination, event) {
-  if (
-    !options.value.developers.some(
-      (item) =>
-        item.name === event.target.value && item.destination === destination,
-    )
+const selectedChildren = (destination, key) => [
+  ...new Set(
+    placeChoices.value
+      .filter((row) => row.destination === destination && row[key])
+      .map((row) => row[key]),
+  ),
+]
+const developersFor = (destination) =>
+  withSaved(
+    options.value.developers
+      .filter((item) => item.destination === destination)
+      .map((item) => ({ value: item.name, label: item.name })),
+    selectedChildren(destination, 'developer'),
   )
-    return
-  const keepBroader = placeChoices.value.some(
-    (row) =>
-      row.destination === destination &&
-      row.developer === event.target.value &&
-      row.project,
-  )
-  update({
-    placeChoices: addPlaceChoice(
-      placeChoices.value,
-      {
-        destination,
-        developer: event.target.value,
-        project: '',
-      },
-      keepBroader,
-    ),
-  })
-  event.target.value = ''
-}
 function projectsFor(destination) {
   const branches = placeChoices.value.filter(
     (row) => row.destination === destination,
@@ -603,56 +649,252 @@ function projectsFor(destination) {
       ),
   )
 }
-function addProject(destination, event) {
-  const project = projectsFor(destination).find(
-    (item) => item.name === event.target.value,
+const projectOptionsFor = (destination) =>
+  withSaved(
+    projectsFor(destination).map((item) => ({
+      value: item.name,
+      label: item.name,
+      badge: item.record_type,
+      description:
+        item.record_type === 'Phase' ? item.parent_compound : item.developer,
+    })),
+    selectedChildren(destination, 'project'),
   )
-  if (!project) return
+const finishingOptions = computed(() => [
+  { value: '', label: __('Any') },
+  ...withSaved(
+    props.finishingTypes.map((value) => ({ value, label: __(value) })),
+    props.modelValue.preferredFinishing
+      ? [props.modelValue.preferredFinishing]
+      : [],
+  ),
+])
+const bedOptions = computed(() =>
+  [
+    { value: '', label: __('Any') },
+    ...[0, 1, 2, 3, 4, 5].map((value) => ({
+      value: String(value),
+      label: `${value}+`,
+    })),
+    ...(!['', null, undefined].includes(props.modelValue.minBeds) &&
+    Number(props.modelValue.minBeds) > 5
+      ? [
+          {
+            value: String(props.modelValue.minBeds),
+            label: `${props.modelValue.minBeds}+`,
+          },
+        ]
+      : []),
+  ].map((item) => ({
+    ...item,
+    value:
+      item.value !== '' && typeof props.modelValue.minBeds === 'number'
+        ? Number(item.value)
+        : item.value,
+  })),
+)
+const nannyOptions = [
+  { value: 'Any', label: __('Any') },
+  { value: 'Required', label: __('Required') },
+]
+const update = (patch) => {
+  if (!props.readOnly)
+    emit('update:modelValue', { ...props.modelValue, ...patch })
+}
+function changeDeal(dealType) {
+  if (props.locked || props.readOnly) return
+  marketTouched = true
   update({
-    placeChoices: addPlaceChoice(placeChoices.value, {
-      destination: project.destination,
-      developer: project.developer || '',
-      project: project.name,
-    }),
+    dealType,
+    interestCategory:
+      dealType === 'Rent'
+        ? 'Resale'
+        : props.modelValue.interestCategory === 'International'
+          ? 'International'
+          : 'Resale',
+    inventorySearchScope:
+      dealType === 'Rent' ? 'Resale' : policy.value.market?.buy_scope || 'Both',
   })
-  event.target.value = ''
+}
+function changeInventory(value) {
+  if (props.locked || props.readOnly) return
+  marketTouched = true
+  update({
+    interestCategory: value === 'International' ? 'International' : 'Resale',
+    inventorySearchScope:
+      value === 'International'
+        ? 'International'
+        : policy.value.market?.buy_scope || 'Both',
+    dealType: value === 'Rent' ? 'Rent' : 'Buy',
+  })
+}
+const pendingCategories = new Set()
+function changeCategories(values) {
+  for (const category of values)
+    if (!props.persisted && !categories.value.includes(category))
+      pendingCategories.add(category)
+  for (const category of pendingCategories)
+    if (!values.includes(category)) pendingCategories.delete(category)
+  update({ typeChoices: setBuyerCategories(typeChoices.value, values) })
+}
+function changeTypes(category, values) {
+  pendingCategories.delete(category)
+  update({ typeChoices: setBuyerTypes(typeChoices.value, category, values) })
+}
+const hasBroadType = (category) =>
+  typeChoices.value.some(
+    (row) => row.unit_category === category && !row.unit_type,
+  )
+function toggleBroadType(category) {
+  pendingCategories.delete(category)
+  const specific = typeChoices.value.some(
+    (row) => row.unit_category === category && row.unit_type,
+  )
+  update({
+    typeChoices:
+      hasBroadType(category) && specific
+        ? typeChoices.value.filter(
+            (row) => row.unit_category !== category || row.unit_type,
+          )
+        : addTypeChoice(
+            typeChoices.value,
+            { unit_category: category, unit_type: '' },
+            true,
+          ),
+  })
+}
+function changeDestinations(values) {
+  countryNotice.value = ''
+  update({ placeChoices: setBuyerDestinations(placeChoices.value, values) })
+}
+watch(propertyCountry, () => { countryNotice.value = '' })
+watch(conflictingPlaces, (places) => {
+  if (!places.length || props.readOnly || props.locked ||
+      (props.persisted && propertyCountry.value === originalCountry)) return
+  changeDestinations(destinations.value.filter((name) => !places.includes(name)))
+  countryNotice.value = __('Removed destinations outside the selected country: {0}', [places.join(', ')])
+})
+function changeDevelopers(destination, values) {
+  update({
+    placeChoices: setBuyerDevelopers(placeChoices.value, destination, values),
+  })
+}
+function changeProjects(destination, values) {
+  update({
+    placeChoices: setBuyerProjects(
+      placeChoices.value,
+      destination,
+      values,
+      options.value.projects,
+    ),
+  })
+}
+const hasBroadPlace = (destination) =>
+  placeChoices.value.some(
+    (row) => row.destination === destination && !row.developer && !row.project,
+  )
+const hasBroadDeveloper = (destination, developer) =>
+  placeChoices.value.some(
+    (row) =>
+      row.destination === destination &&
+      row.developer === developer &&
+      !row.project,
+  )
+function toggleBroadPlace(destination) {
+  const specific = placeChoices.value.some(
+    (row) => row.destination === destination && (row.developer || row.project),
+  )
+  update({
+    placeChoices:
+      hasBroadPlace(destination) && specific
+        ? placeChoices.value.filter(
+            (row) =>
+              row.destination !== destination || row.developer || row.project,
+          )
+        : addPlaceChoice(
+            placeChoices.value,
+            { destination, developer: '', project: '' },
+            true,
+          ),
+  })
+}
+function toggleBroadDeveloper(destination, developer) {
+  const specific = placeChoices.value.some(
+    (row) =>
+      row.destination === destination &&
+      row.developer === developer &&
+      row.project,
+  )
+  update({
+    placeChoices:
+      hasBroadDeveloper(destination, developer) && specific
+        ? placeChoices.value.filter(
+            (row) =>
+              row.destination !== destination ||
+              row.developer !== developer ||
+              row.project,
+          )
+        : addPlaceChoice(
+            placeChoices.value,
+            { destination, developer, project: '' },
+            true,
+          ),
+  })
+}
+function removePlace(index) {
+  update({ placeChoices: placeChoices.value.filter((_, i) => i !== index) })
 }
 const load = latestChoiceLoader(call)
 let version = 0
+async function loadOptions() {
+  const request = ++version
+  loading.value = true
+  error.value = ''
+  options.value = emptyOptions()
+  try {
+    const result = await load({
+      destinations: destinations.value,
+      developers: [],
+      unit_categories: categories.value,
+    })
+    if (!result || request !== version) return
+    options.value = Object.fromEntries(
+      Object.keys(emptyOptions()).map((key) => [
+        key,
+        Array.isArray(result[key]) ? result[key] : [],
+      ]),
+    )
+    // Only an explicit fresh parent click may auto-select its sole valid child.
+    // Never narrow optional geography: a lone developer is not proof that
+    // standalone properties do not exist in this Destination.
+    let rows = typeChoices.value
+    for (const category of pendingCategories) {
+      const types = options.value.types.filter(
+        (item) => item.unit_category === category,
+      )
+      if (
+        categories.value.includes(category) &&
+        types.length === 1 &&
+        field('unit_type').mode !== 'Hidden'
+      )
+        rows = setBuyerTypes(rows, category, [types[0].name])
+    }
+    pendingCategories.clear()
+    if (JSON.stringify(rows) !== JSON.stringify(typeChoices.value))
+      update({ typeChoices: rows })
+  } catch (err) {
+    if (request === version)
+      error.value =
+        err.messages?.[0] ||
+        err.message ||
+        __('Could not load linked choices. Your selections are retained.')
+  } finally {
+    if (request === version) loading.value = false
+  }
+}
 watch(
   () => JSON.stringify([destinations.value, categories.value]),
-  async () => {
-    const request = ++version
-    loading.value = true
-    error.value = ''
-    try {
-      // Fetch all accessible children for selected parents. Narrow developers per
-      // branch locally, not as a global filter that could erase sibling branches.
-      const result = await load({
-        destinations: destinations.value,
-        developers: [],
-        unit_categories: categories.value,
-      })
-      if (result && request === version)
-        options.value = {
-          types: result.types || [],
-          projects: result.projects || [],
-          developers: result.developers || [],
-        }
-    } catch (err) {
-      if (request === version) {
-        options.value = { types: [], projects: [], developers: [] }
-        error.value =
-          err.messages?.[0] ||
-          err.message ||
-          __(
-            'Could not load linked choices. Retry by changing a parent selection.',
-          )
-      }
-    } finally {
-      if (request === version) loading.value = false
-    }
-  },
+  loadOptions,
   { immediate: true },
 )
 watch(() => JSON.stringify(buyerPolicyParams(props.modelValue)), loadPolicy, {
@@ -669,9 +911,35 @@ onBeforeUnmount(() => {
   @apply flex flex-col gap-1 text-xs font-medium text-ink-gray-6;
 }
 .criteria-input {
-  @apply h-9 min-w-0 rounded border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8;
+  @apply h-10 min-w-0 rounded-lg border border-outline-gray-2 bg-surface-white px-3 text-sm text-ink-gray-8 focus:border-[--outline-blue-2] focus:outline-none focus:ring-2 focus:ring-[--outline-blue-1];
+}
+.branch-panel {
+  @apply min-w-0 rounded-xl border border-outline-gray-2 bg-surface-gray-1 p-3;
+}
+.broad-choice {
+  @apply mt-2 rounded-md px-1 py-1 text-xs text-ink-blue-3 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--outline-blue-2] disabled:opacity-50;
 }
 .choice-chip {
-  @apply rounded-full bg-surface-blue-2 px-3 py-1 text-xs text-ink-blue-3;
+  @apply rounded-full border border-[--outline-blue-1] bg-surface-blue-1 px-3 py-1.5 text-xs text-ink-blue-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--outline-blue-2] disabled:opacity-50;
+}
+.criteria-enter-active,
+.criteria-leave-active,
+.criteria-move {
+  transition:
+    opacity 180ms,
+    transform 180ms;
+}
+.criteria-enter-from,
+.criteria-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .criteria-enter-active,
+  .criteria-leave-active,
+  .criteria-move {
+    transition: none;
+    transform: none;
+  }
 }
 </style>

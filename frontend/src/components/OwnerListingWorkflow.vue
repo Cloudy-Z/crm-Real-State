@@ -6,7 +6,7 @@
           {{ __('Owner Listing Workflow') }}
         </div>
         <div class="mt-1 text-xs text-ink-gray-6">
-          {{ __('Qualify the owner, collect Unit data, agree pricing, verify documents, list the Unit, then validate availability every three months.') }}
+          {{ __('Qualify the Owner, collect Unit data and listing documents, agree pricing and verify legal evidence. Website publication also requires Owner approval and final commercial checks.') }}
         </div>
       </div>
       <div class="flex flex-wrap gap-2 text-xs">
@@ -106,9 +106,7 @@
               <div v-if="unit.readiness" class="mt-2 text-xs text-ink-gray-7">
                 {{ unit.readiness.ready ? __('Ready for inventory') : __('Not ready for inventory') }}<span v-if="unit.readiness.missing?.length">: {{ unit.readiness.missing.map(code => __(readinessLabel(code))).join('; ') }}</span>
               </div>
-              <div v-if="unit.readiness?.packet_ready != null" class="mt-1 text-xs text-ink-gray-6">
-                {{ unit.readiness.packet_ready ? __('Private sales packet complete') : __('Private sales packet incomplete') }}<span v-if="packetGaps(unit).length">: {{ packetGaps(unit).map(code => __(readinessLabel(code))).join('; ') }}</span>
-              </div>
+              <p class="mt-1 text-xs text-ink-gray-6">{{ __('Open Unit to review the current Listing Documents and website toggle. Document completeness does not replace Owner approval.') }}</p>
               <div v-if="unit.next_verification_due" class="mt-2 text-xs text-ink-gray-6">
                 {{ __('Next availability verification') }}: {{ formatDate(unit.next_verification_due) }}
               </div>
@@ -156,10 +154,6 @@ defineEmits(['run-action', 'reschedule-action', 'open-unit'])
 const currentAction = computed(() => props.context?.current_action || null)
 const isFastSelling = (unit) => Number(unit.fast_selling) === 1
 const fastSellingCount = computed(() => (props.context?.units || []).filter(isFastSelling).length)
-
-function packetGaps({ readiness }) {
-  return (readiness.packet_missing || []).filter((code) => !readiness.missing?.includes(code))
-}
 
 function actionLabel(definition) {
   return definition?.label || `${definition?.action_type || ''}${definition?.purpose ? ` — ${definition.purpose}` : ''}`

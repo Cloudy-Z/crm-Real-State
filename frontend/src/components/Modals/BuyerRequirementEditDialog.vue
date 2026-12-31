@@ -5,6 +5,7 @@
   >
     <template #body-content>
       <form class="space-y-4" @submit.prevent="save">
+        <fieldset :disabled="saving" class="min-w-0 space-y-4">
         <p class="text-xs text-ink-gray-6">
           {{
             __(
@@ -28,23 +29,7 @@
           v-if="draft.interestCategory === 'International'"
           class="grid gap-3 md:grid-cols-2"
         >
-          <label class="edit-label"
-            >{{ __('International Category')
-            }}<select
-              v-model="draft.internationalType"
-              class="edit-input"
-              required
-            >
-              <option value="">{{ __('Select') }}</option>
-              <option
-                v-for="kind in ['Stocks', 'Charity Work', 'Real Estate']"
-                :key="kind"
-                :value="kind"
-              >
-                {{ __(kind) }}
-              </option>
-            </select></label
-          >
+          <PropertyChoice v-model="draft.internationalType" widget="pills" :label="__('International Category')" :options="['Stocks', 'Charity Work', 'Real Estate'].map((value) => ({ value, label: __(value) }))" />
           <LinkControl
             v-model="draft.internationalCountry"
             doctype="Country"
@@ -88,23 +73,16 @@
             doctype="Currency"
             :label="__('Budget Currency')"
           />
-          <label
+          <PropertyChoice
             v-if="
               draft.dealType !== 'Rent' &&
               draft.interestCategory !== 'International'
             "
-            class="edit-label"
-            >{{ __('Saved inventory scope — explicit amendment')
-            }}<select v-model="draft.inventorySearchScope" class="edit-input">
-              <option
-                v-for="scope in INVENTORY_SEARCH_SCOPES"
-                :key="scope"
-                :value="scope"
-              >
-                {{ __(scope) }}
-              </option>
-            </select></label
-          >
+            v-model="draft.inventorySearchScope"
+            widget="segmented"
+            :label="__('Saved inventory scope — explicit amendment')"
+            :options="INVENTORY_SEARCH_SCOPES.map((value) => ({ value, label: __(value) }))"
+          />
         </div>
         <label class="edit-label"
           >{{ __('Optional request details')
@@ -118,14 +96,16 @@
           {{ error }}
         </p>
         <div class="flex justify-end gap-2">
-          <Button type="button" :label="__('Cancel')" @click="show = false" />
+          <Button type="button" :label="__('Cancel')" :disabled="saving" @click="show = false" />
           <Button
             type="submit"
             :label="__('Save Requirements')"
             variant="solid"
             :loading="saving"
+            :disabled="saving"
           />
         </div>
+        </fieldset>
       </form>
     </template>
   </Dialog>
@@ -135,6 +115,7 @@
 import { isDeliveryMonth } from '@/utils/deliveryMonth'
 import BuyerRequirementCriteria from '@/components/BuyerRequirementCriteria.vue'
 import CurrencyBudgetInput from '@/components/Controls/CurrencyBudgetInput.vue'
+import PropertyChoice from '@/components/Controls/PropertyChoice.vue'
 import LinkControl from '@/components/Controls/Link.vue'
 import {
   buildInterestCriteriaPayload,
@@ -161,7 +142,7 @@ const propertyCriteria = computed(() =>
   isPropertyRequirement(draft.interestCategory, draft.internationalType),
 )
 function applyCriteria(values) {
-  Object.assign(draft, values)
+  if (!saving.value) Object.assign(draft, values)
 }
 watch(
   show,
@@ -186,8 +167,9 @@ watch(
   { immediate: true },
 )
 async function save() {
-  if (saving.value) return
+  if (saving.value || !show.value) return
   error.value = ''
+  const criteria = buyerCriteria.value?.criteriaDraft() || draft
   if (
     !props.interest ||
     props.interest.workflow_status !== 'Requested' ||
@@ -205,17 +187,17 @@ async function save() {
     error.value = __('Choose at least one linked Destination.')
     return
   }
-  if (draft.typeChoices.some((row) => !row.unit_category)) {
+  if (propertyCriteria.value && draft.typeChoices.some((row) => !row.unit_category)) {
     error.value = __('Resolve each type to its canonical Unit Category.')
     return
   }
-  if (draft.minBeds !== '' && normalizeMinBeds(draft.minBeds) === null) {
+  if (propertyCriteria.value && criteria.minBeds !== '' && criteria.minBeds !== null && criteria.minBeds !== undefined && normalizeMinBeds(criteria.minBeds) === null) {
     error.value = __('Minimum beds must be a whole number, zero or greater.')
     return
   }
   if (
-    draft.preferredDeliveryDate &&
-    !isDeliveryMonth(draft.preferredDeliveryDate)
+    propertyCriteria.value && criteria.preferredDeliveryDate &&
+    !isDeliveryMonth(criteria.preferredDeliveryDate)
   ) {
     error.value = __('Select a valid delivery month (YYYY-MM).')
     return
@@ -232,8 +214,10 @@ async function save() {
     props.interest.interest_category,
   )
   if (
+    propertyCriteria.value && (
     !isValidCurrencyAmount(amounts[0], { required: requiredBudget }) ||
     amounts.some((amount) => !isValidCurrencyAmount(amount))
+    )
   ) {
     error.value = __('Budgets must be zero or positive amounts.')
     return
@@ -264,7 +248,7 @@ async function save() {
         lead: props.leadId,
         row_name: props.interest.name || props.interest.interest_row_name,
         interest_data: JSON.stringify({
-          ...buildInterestCriteriaPayload(draft),
+          ...(buyerCriteria.value?.criteriaPayload(buildInterestCriteriaPayload(criteria)) || buildInterestCriteriaPayload(criteria)),
           interest_category: props.interest.interest_category,
           request_notes: draft.requestNotes || null,
           international_type: draft.internationalType || null,

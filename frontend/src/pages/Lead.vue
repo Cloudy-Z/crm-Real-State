@@ -1,5 +1,15 @@
 <template>
-  <LayoutHeader>
+  <LayoutHeader v-if="compactLead">
+    <header class="flex h-10.5 min-w-0 items-center justify-between gap-2 py-2 pl-2">
+      <div class="min-w-0 truncate"><Breadcrumbs :items="breadcrumbs" /></div>
+      <Button
+        v-if="doc?.status" class="shrink-0" :label="statusLabel(doc.status)" iconRight="lock"
+        :tooltip="__('Status is updated automatically by workflow actions')">
+        <template #prefix><IndicatorIcon :class="getLeadStatus(doc.status)?.color" /></template>
+      </Button>
+    </header>
+  </LayoutHeader>
+  <LayoutHeader v-else>
     <template #left-header>
       <Breadcrumbs :items="breadcrumbs">
         <template #prefix="{ item }">
@@ -34,19 +44,37 @@
       />
     </template>
   </LayoutHeader>
-  <div v-if="doc.name" class="flex h-full overflow-hidden">
+  <div v-if="compactLead && doc.name" class="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+    <AssignTo v-model="assignees.data" doctype="CRM Lead" :docname="leadId" />
+    <div class="flex flex-wrap items-center gap-2">
+      <CustomActions v-if="document._actions?.length" :actions="document._actions" />
+      <CustomActions v-if="document.actions?.length" :actions="document.actions" />
+      <Button :label="__('Convert')" variant="solid" @click="showConvertToDealModal = true" />
+    </div>
+  </div>
+  <div v-if="doc.name" class="flex h-full min-h-0 min-w-0 overflow-hidden">
     <Tabs
       v-model="tabIndex"
       :tabs="tabs"
-      class="flex flex-1 overflow-hidden flex-col [&_[role='tab']]:px-0 [&_[role='tab']]:shrink-0 [&_[role='tablist']]:px-5 [&_[role='tablist']::-webkit-scrollbar]:h-0 [&_[role='tablist']]:min-h-[45px] [&_[role='tablist']]:gap-7.5 [&_[role='tabpanel']:not([hidden])]:flex [&_[role='tabpanel']:not([hidden])]:grow"
+      class="flex min-w-0 flex-1 overflow-hidden flex-col [&_[role='tab']]:px-0 [&_[role='tab']]:shrink-0 [&_[role='tablist']]:px-3 md:[&_[role='tablist']]:px-5 [&_[role='tablist']::-webkit-scrollbar]:h-0 [&_[role='tablist']]:min-h-[45px] [&_[role='tablist']]:gap-7.5 [&_[role='tabpanel']:not([hidden])]:flex [&_[role='tabpanel']:not([hidden])]:grow [&_[role='tabpanel']]:min-w-0"
     >
       <template #tab-panel>
+        <div v-if="activeTabName === 'Details'" class="flex min-w-0 flex-1 flex-col overflow-auto">
+          <div class="flex flex-wrap gap-2 border-b p-3">
+            <Button :label="__('Call Lead')" :iconLeft="PhoneIcon" @click="triggerLeadCall" />
+            <Button :label="__('WhatsApp')" :iconLeft="WhatsAppIcon" @click="openWhatsAppDirect" />
+          </div>
+          <SLASection v-if="doc.sla_status" v-model="doc" @updateField="updateField" />
+          <SidePanelLayout
+            v-if="sections.data" :sections="sections.data" doctype="CRM Lead" :docname="leadId"
+            @reload="sections.reload" @beforeFieldChange="beforeStatusChange" @afterFieldChange="reloadResources" />
+        </div>
         <div
-          v-if="activeTabName === 'Properties'"
-          class="flex flex-1 flex-col overflow-hidden"
+          v-else-if="activeTabName === 'Properties'"
+          class="flex min-w-0 flex-1 flex-col overflow-hidden"
         >
           <div
-            class="flex items-center justify-between gap-3 border-b px-5 py-3"
+            class="flex flex-wrap items-center justify-between gap-3 border-b px-3 py-3 md:flex-nowrap md:px-5"
           >
             <div>
               <div class="text-base font-medium text-ink-gray-9">
@@ -70,7 +98,7 @@
               />
             </div>
           </div>
-          <div class="flex-1 overflow-auto p-5">
+          <div class="min-w-0 flex-1 overflow-auto p-3 md:p-5">
             <div
               v-if="!hasCanonicalPartyRole"
               class="mb-5 rounded border border-outline-orange-1 bg-surface-orange-1 p-4 text-sm text-ink-orange-3"
@@ -213,7 +241,7 @@
             </div>
             <div
               v-if="isOwnerLead && !linkedProperties.loading && visibleLinkedPropertyRows.length"
-              class="overflow-hidden rounded border border-outline-gray-1"
+              class="overflow-x-auto rounded border border-outline-gray-1"
             >
               <table class="w-full text-left text-sm">
                 <thead class="border-b bg-surface-gray-1 text-ink-gray-6">
@@ -343,7 +371,7 @@
         />
       </template>
     </Tabs>
-    <Resizer class="flex flex-col justify-between border-l" side="right">
+    <Resizer v-if="!compactLead" class="flex flex-col justify-between border-l" side="right">
       <div
         class="flex h-[45px] cursor-copy items-center border-b px-5 py-2.5 text-lg font-medium text-ink-gray-9"
         @click="copyToClipboard(leadId)"
@@ -483,6 +511,7 @@
     name="Leads"
   />
   <LeadUnifiedActionDialog
+    :key="unifiedAction?.name || 'new-action'"
     v-model="showUnifiedActionDialog"
     :lead-id="leadId"
     :action="unifiedAction"
@@ -527,6 +556,9 @@ import Resizer from '@/components/Resizer.vue'
 import ActivityIcon from '@/components/Icons/ActivityIcon.vue'
 import CommentIcon from '@/components/Icons/CommentIcon.vue'
 import DetailsIcon from '@/components/Icons/DetailsIcon.vue'
+import EmailIcon from '@/components/Icons/EmailIcon.vue'
+import TaskIcon from '@/components/Icons/TaskIcon.vue'
+import NoteIcon from '@/components/Icons/NoteIcon.vue'
 import EventIcon from '@/components/Icons/EventIcon.vue'
 import PhoneIcon from '@/components/Icons/PhoneIcon.vue'
 import IndicatorIcon from '@/components/Icons/IndicatorIcon.vue'
@@ -570,6 +602,7 @@ import {
   normalizeDealType,
   requirementDialogDependencies,
   requestSnapshot,
+  immediateSuccessor,
   scopeForCategory,
 } from '@/utils/interestWorkflow'
 import {
@@ -598,7 +631,10 @@ import {
 import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useActiveTabManager } from '@/composables/useActiveTabManager'
+import { useMediaQuery } from '@vueuse/core'
+import { whatsappEnabled } from '@/composables/whatsapp'
 
+const compactLead = useMediaQuery('(max-width: 767px)')
 const { brand } = getSettings()
 const { $dialog, $socket, makeCall } = globalStore()
 const { getLeadStatus } = statusesStore()
@@ -726,7 +762,7 @@ usePageMeta(() => {
 })
 
 const tabs = computed(() => {
-  return [
+  const shared = [
     {
       name: 'Data',
       label: __('Data'),
@@ -756,6 +792,20 @@ const tabs = computed(() => {
       label: __('Activity'),
       icon: ActivityIcon,
     },
+  ]
+  if (!compactLead.value) return shared
+  // Keep all native mobile destinations. Lead workflow and Event tabs use the
+  // exact desktop components, not alternate submission or permission paths.
+  return [
+    { name: 'Details', label: __('Details'), icon: DetailsIcon },
+    ...shared.filter((tab) => tab.name !== 'Data'),
+    { name: 'Emails', label: __('Emails'), icon: EmailIcon },
+    shared.find((tab) => tab.name === 'Data'),
+    { name: 'Calls', label: __('Calls'), icon: PhoneIcon },
+    { name: 'Tasks', label: __('Tasks'), icon: TaskIcon },
+    { name: 'Notes', label: __('Notes'), icon: NoteIcon },
+    { name: 'Attachments', label: __('Attachments'), icon: AttachmentIcon },
+    ...(whatsappEnabled.value ? [{ name: 'WhatsApp', label: __('WhatsApp'), icon: WhatsAppIcon }] : []),
   ]
 })
 
@@ -1046,26 +1096,30 @@ function openUnifiedCancellation(action) {
   showUnifiedActionDialog.value = true
 }
 
-async function handleUnifiedActionSubmitted(result, payload) {
+async function handleUnifiedActionSubmitted(result) {
   updateLeadActionState(result)
-  await reloadActionWeb()
+  const refreshed = await reloadActionWeb()
   if (result?.prepared) {
     toast.info(__('WhatsApp offer prepared, not Sent. Send it in WhatsApp and explicitly confirm.'))
+  } else if (result?.idempotent) {
+    toast.info(__('Recovered the previously saved action. Changes made after that submission were not applied.'))
   } else if (result?.action?.dispatch_status === 'Sent') {
     toast.success(__('Offer marked Sent by your explicit confirmation; delivery and viewing are not verified.'))
+  } else if (result?.successor_action?.event) {
+    toast.success(__('Action saved. The follow-up is scheduled in Lead Events.'))
   } else if (result?.event) {
     toast.success(__('Action scheduled and linked to the Lead Event view.'))
   } else {
     toast.success(__('Action and all related Lead data were saved together.'))
   }
 
-  const successor = result?.successor_action
-  if (payload?.result?.next_action?.execute_now && successor) {
+  const successor = immediateSuccessor(result)
+  if (refreshed && successor) {
     await nextTick()
-    unifiedAction.value = successor
-    unifiedForceImmediate.value = true
-    showUnifiedActionDialog.value = true
-    if (successor.action_type === 'Call') executePhoneCall()
+    // Do Now opens the result form, not a second plan. An asynchronous tel:
+    // redirect steals the first click and could redial on an idempotent replay.
+    // Only the explicit Start Call gesture should invoke the device or provider.
+    openUnifiedAction(successor, { forceImmediate: true })
   }
 }
 
@@ -1644,16 +1698,18 @@ function interestOptionLabel(row) {
   return `${row.interest_category || 'Interest'} — ${title} [${row.name || row.interest_row_name}]`
 }
 
-function reloadActionWeb() {
-  sections.reload()
-  document.reload?.()
-  linkedProperties.reload()
-  interestWorkflow.reload()
-  leadProgress.reload()
-  smartEvents.value?.reload?.()
-  actionContext.reload()
-  reloadOwnerWorkflow()
-  activities.value?.all_activities?.reload?.()
+async function reloadActionWeb() {
+  const refreshes = [
+    () => sections.reload(), () => document.reload?.(), () => linkedProperties.reload(),
+    () => interestWorkflow.reload(), () => leadProgress.reload(), () => smartEvents.value?.reload?.(),
+    () => actionContext.reload(), () => reloadOwnerWorkflow(), () => activities.value?.all_activities?.reload?.(),
+  ]
+  const results = await Promise.allSettled(refreshes.map(refresh => Promise.resolve().then(refresh)))
+  if (results.some(result => result.status === 'rejected')) {
+    toast.error(__('Saved, but some workflow data could not be refreshed. Reload before starting the next action.'))
+    return false
+  }
+  return true
 }
 
 function formatDateTime(value) {
@@ -1685,20 +1741,25 @@ async function runOwnerWorkflowAction(action) {
     return
   }
 
-  const values = await ownerActionDialogValues(action)
-  if (!values) return
-  const payload = { ...actionReference(action), ...values }
+  const lead = props.leadId
+  const client_request_id = window.crypto.randomUUID()
+  const expected_modified = action.name ? action.modified : undefined
+  const reference = actionReference(action)
+  let result
   try {
-    const result = await call(
-      'real_estate_crm_customs.owner_workflow.submit_owner_action',
-      {
-        lead: props.leadId,
-        payload,
-        expected_modified: action.name ? action.modified : undefined,
-      },
-    )
+    const values = await ownerActionDialogValues(action, async (data) => {
+      const payload = { ...reference, ...data }
+      if (action.action_type === 'Call' &&
+          (action.purpose !== 'Initial Qualification' || data.contact_result !== 'Answered')) {
+        delete payload.qualification
+      }
+      result = await call('real_estate_crm_customs.owner_workflow.submit_owner_action', {
+        lead, payload, client_request_id, expected_modified,
+      })
+    })
+    if (!values) return
     if (result?.context?.lead_status) doc.value.status = result.context.lead_status
-    reloadActionWeb()
+    await reloadActionWeb()
     toast.success(__('Owner workflow action saved.'))
   } catch (err) {
     toast.error(
@@ -1707,7 +1768,11 @@ async function runOwnerWorkflowAction(action) {
   }
 }
 
-async function ownerActionDialogValues(action) {
+async function ownerActionDialogValues(action, onSubmit) {
+  const openDialog = (options, prepare = (values) => values) => renderFieldLayoutDialog({
+    ...options,
+    onSubmit: async (values) => { await onSubmit(prepare(values)) },
+  })
   let ownerUnit = null
   if (action.unit) {
     try { ownerUnit = await call('frappe.client.get', { doctype: 'Real Estate Unit', name: action.unit }) }
@@ -1731,7 +1796,7 @@ async function ownerActionDialogValues(action) {
   ]
   if (action.action_type === 'Call') {
     if (action.purpose === 'Availability Verification') {
-      return renderFieldLayoutDialog({
+      return openDialog({
         title: __('Availability Verification'), defaults: purposeDefaults,
         fields: [
           ...purposeFields, ...repriceFields,
@@ -1749,7 +1814,7 @@ async function ownerActionDialogValues(action) {
           ...common,
         ],
         submitLabel: __('Record Verification'),
-      }).then((values) => values && ({
+      }, (values) => ({
         ...values,
         ...(values.outcome === 'Re-price' ? { reprice_sides: [...(values.reprice_sale ? ['Buy'] : []), ...(values.reprice_rent ? ['Rent'] : [])] } : {}),
         updated_prices: {
@@ -1760,7 +1825,7 @@ async function ownerActionDialogValues(action) {
       }))
     }
     const initial = action.purpose === 'Initial Qualification'
-    return renderFieldLayoutDialog({
+    return openDialog({
       title: initial ? __('Call and Qualify Owner') : __('Owner Follow-up Call'),
       fields: [
           ...purposeFields,
@@ -1768,29 +1833,29 @@ async function ownerActionDialogValues(action) {
           fieldname: 'contact_result', fieldtype: 'Select', label: __('Call Result'), reqd: 1,
           options: 'Answered\nNo Answer\nWrong Number\nInvalid / Disconnected',
         },
-        {
+        ...(initial ? [{
           fieldname: 'qualification', fieldtype: 'Select', label: __('Owner Qualification'),
-          options: 'Interested\nNot Interested', reqd: initial,
+          options: 'Interested\nNot Interested', reqd: 1,
           depends_on: "eval:doc.contact_result == 'Answered'",
-        },
+        }] : []),
         ...common,
       ],
       submitLabel: __('Record Call'),
     })
   }
   if (action.action_type === 'Meeting') {
-    return renderFieldLayoutDialog({
+    return openDialog({
       title: __('Owner Explore Meeting'),
       fields: [
           ...purposeFields,
-        { fieldname: 'outcome', fieldtype: 'Select', label: __('Meeting Result'), reqd: 1, options: 'Completed\nCancelled\nRescheduled' },
+        { fieldname: 'outcome', fieldtype: 'Select', label: __('Meeting Result'), reqd: 1, options: 'Completed\nCancelled', description: __('Use Reschedule on the Owner action to choose a new date and time.') },
         ...common,
       ],
       submitLabel: __('Record Meeting'),
     })
   }
   if (action.action_type === 'Agent Pricing') {
-    return renderFieldLayoutDialog({
+    return openDialog({
       title: __('Agent Pricing Proposal'), defaults: purposeDefaults,
       fields: [
           ...purposeFields,
@@ -1801,7 +1866,7 @@ async function ownerActionDialogValues(action) {
         ...common,
       ],
       submitLabel: __('Send for Owner Decision'),
-    }).then((values) => values && ({
+    }, (values) => ({
       ...values,
       proposed_prices: {
         over_price: values.proposed_over_price,
@@ -1811,7 +1876,7 @@ async function ownerActionDialogValues(action) {
     }))
   }
   if (action.action_type === 'Price Decision') {
-    return renderFieldLayoutDialog({
+    return openDialog({
       title: action.purpose === 'Collect Owner Price' ? __('Collect Owner Price') : __('Owner Price Decision'),
       defaults: { ...purposeDefaults, ...(action.purpose === 'Collect Owner Price' ? { outcome: 'Owner Set Price' } : {}) },
       fields: [
@@ -1827,7 +1892,7 @@ async function ownerActionDialogValues(action) {
         ...common,
       ],
       submitLabel: __('Record Decision'),
-    }).then((values) => values && ({
+    }, (values) => ({
       ...values,
       ...(values.outcome === 'Re-price' ? { reprice_sides: [...(values.reprice_sale ? ['Buy'] : []), ...(values.reprice_rent ? ['Rent'] : [])] } : {}),
       owner_prices: {
@@ -1849,7 +1914,7 @@ async function ownerActionDialogValues(action) {
     }
     const ownership = saved.owner_documents?.find(row => ['Ownership Contract', 'Title Deed / Registration'].includes(row.document_type)) || {}
     const identity = saved.owner_documents?.find(row => row.document_type === 'Owner National ID / Passport') || {}
-    return renderFieldLayoutDialog({
+    return openDialog({
       title: __('Owner Documents and Listing Agreement'),
       defaults: {
         ownership_document: ownership.document_type, ownership_document_status: ownership.document_status || 'Received',
@@ -1877,7 +1942,7 @@ async function ownerActionDialogValues(action) {
         ...common,
       ],
       submitLabel: __('Save Documents'),
-    }).then((values) => values && ({
+    }, (values) => ({
         ...values,
         owner_documents: [
           ...(saved.owner_documents || []).filter(row => row !== ownership && row !== identity),
@@ -1886,12 +1951,17 @@ async function ownerActionDialogValues(action) {
         ],
     }))
   }
-  return renderFieldLayoutDialog({
+  return openDialog({
     title: __('Owner Workflow Action'), fields: common, submitLabel: __('Save Action'),
   })
 }
 
 async function rescheduleOwnerWorkflowAction(action) {
+  if (!isOwnerLead.value || !action?.name) return
+  const lead = props.leadId
+  const action_name = action.name
+  const expected_modified = action.modified
+  const client_request_id = window.crypto.randomUUID()
   const values = await renderFieldLayoutDialog({
     title: __('Reschedule Owner Action'),
     fields: [
@@ -1899,14 +1969,16 @@ async function rescheduleOwnerWorkflowAction(action) {
       { fieldname: 'reason', fieldtype: 'Small Text', label: __('Reason') },
     ],
     submitLabel: __('Reschedule'),
+    onSubmit: async (data) => {
+      await call('real_estate_crm_customs.owner_workflow.reschedule_owner_action', {
+        lead, action_name, expected_modified, client_request_id,
+        scheduled_start: data.scheduled_start, reason: data.reason,
+      })
+    },
   })
   if (!values?.scheduled_start) return
   try {
-    await call('real_estate_crm_customs.owner_workflow.reschedule_owner_action', {
-      lead: props.leadId, action_name: action.name,
-      scheduled_start: values.scheduled_start, reason: values.reason,
-    })
-    reloadActionWeb()
+    await reloadActionWeb()
     toast.success(__('Owner action rescheduled and added to Events.'))
   } catch (err) {
     toast.error(err.messages?.[0] || err.message || __('Could not reschedule Owner action.'))
@@ -1939,8 +2011,10 @@ async function addOwnerProperty(action = null) {
     typeSettings: typeSettings.current(data), schema: typeSettings.schema(data) })
   const values = await renderFieldLayoutDialog({
     title: __('Add Owner Property'), doctype: 'Real Estate Unit', size: '5xl',
+    unitIntake: true, listingDocuments: true,
+    getTypeSettings: data => typeSettings.current(data),
     defaults: { owner_lead: lead, inventory_type: 'Resale', area_uom: 'Sq M', over_type: 'Net',
-      listing_purpose: OWNER_INTENT_LISTING_PURPOSE[doc.value.owner_intent] || 'For Sale', pricing_method: 'Owner Price' },
+      listing_purpose: OWNER_INTENT_LISTING_PURPOSE[doc.value.owner_intent] || 'For Sale', pricing_method: 'Owner Price', list_on_website: 0 },
     transformTabs: (tabs, data) => {
       intakeTabs = tabs
       return unitFormTabs(tabs, data, intakeOptions(data))
@@ -1953,11 +2027,11 @@ async function addOwnerProperty(action = null) {
       typeSettings.update(data), syncUnitProject(data, previous, call),
     ]),
     submitLabel: __('Create Owner Unit'),
-    onSubmit: async (data) => {
+    onSubmit: async (data, { listingDocuments }) => {
       if (typeState.pending || !typeSettings.schema(data)) throw new Error(__('Retry property form settings before saving.'))
       const failures = unitPolicyValidation(intakeTabs, data, intakeOptions(data))
       if (failures.length) throw new Error(failures.join('; '))
-      const unit_data = ownerIntakePayload(data, { tabs: intakeTabs, ...intakeOptions(data) })
+      const unit_data = ownerIntakePayload(data, { tabs: intakeTabs, ...intakeOptions(data), listingDocuments })
       if (action?.name) {
         await call('real_estate_crm_customs.owner_workflow.submit_owner_action', {
           lead, payload: { action_name: action.name, unit_data, pricing_method: unit_data.pricing_method },
@@ -1971,7 +2045,9 @@ async function addOwnerProperty(action = null) {
     },
   })
   typeSettings.invalidate()
-  if (values) { reloadActionWeb(); toast.success(__('Unit saved. Open the Unit to add inventory evidence and review the missing items.')) }
+  if (values && await reloadActionWeb()) {
+    toast.success(__('Unit saved. Complete Owner approval and review the website checklist before listing.'))
+  }
 }
 
 async function assignPropertyUnitToOwner() {
@@ -1980,7 +2056,8 @@ async function assignPropertyUnitToOwner() {
     return
   }
 
-  let values = await renderFieldLayoutDialog({
+  const lead = props.leadId
+  const values = await renderFieldLayoutDialog({
     title: __('Assign Property Unit'),
     fields: [
       {
@@ -1992,15 +2069,16 @@ async function assignPropertyUnitToOwner() {
         get_query: () => ({ filters: { status: 'Available' } }),
       },
     ],
+    onSubmit: async (data) => {
+      await call('real_estate_crm_customs.api.assign_property_unit_to_owner', {
+        lead, unit: data.unit,
+      })
+    },
   })
 
   if (!values?.unit) return
 
-  await call('real_estate_crm_customs.api.assign_property_unit_to_owner', {
-    lead: props.leadId,
-    unit: values.unit,
-  })
-  reloadActionWeb()
+  await reloadActionWeb()
   toast.success(__('Property unit assigned to this owner lead'))
 }
 

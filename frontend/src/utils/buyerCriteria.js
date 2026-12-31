@@ -276,6 +276,11 @@ export function suggestionReviewAction(interest, suggestion) {
 
 // Interest policies configure shared criteria, not per-type matching branches.
 export const BUYER_POLICY_FIELDS = Object.freeze({
+  deal_type: { label: 'Category', position: 1 },
+  unit_category: { label: '1. Unit Category — acceptable categories', position: 10 },
+  inventory_type: { label: '2. Market', position: 20 },
+  unit_type: { label: '3. Unit Type — linked alternatives', position: 30 },
+  destination: { label: '4. Destination — acceptable destinations', position: 40 },
   developer: {
     label: '5. Developer — optional, per destination',
     position: 50,
@@ -332,7 +337,7 @@ export function buyerPolicyParams(source = {}) {
 }
 
 export function buyerPolicyField(schema, key) {
-  const base = BUYER_POLICY_FIELDS[key]
+  const base = BUYER_POLICY_FIELDS[key] || { label: key, position: 100 }
   const override = schema?.fields?.[key] || {}
   return {
     mode: override.mode || 'Default',
@@ -348,7 +353,13 @@ export function buyerPolicyField(schema, key) {
 
 export function buyerPolicyMissing(source, schema) {
   const places = placeChoicesFrom(source)
+  const types = typeChoicesFrom(source)
   const present = {
+    deal_type: Boolean(source.dealType || source.deal_type),
+    inventory_type: Boolean(source.interestCategory || source.interest_category),
+    unit_category: types.length > 0 && types.every((row) => row.unit_category),
+    unit_type: types.length > 0 && types.every((row) => row.unit_type),
+    destination: places.length > 0 && places.every((row) => row.destination),
     developer: places.length > 0 && places.every((row) => row.developer),
     project: places.length > 0 && places.every((row) => row.project),
     finishing_type: Boolean(
@@ -367,6 +378,109 @@ export function buyerPolicyMissing(source, schema) {
         buyerPolicyField(schema, key).mode === 'Required' && !present[key],
     )
     .map((key) => buyerPolicyField(schema, key).label)
+}
+
+// Presentation metadata is separate from required-field policy. Search remains
+// a card grid, especially for Destination, rather than a raw Link list.
+export function buyerChoicePresentation(schema, key, defaults = {}) {
+  const rule = schema?.fields?.[key] || {}
+  const widget = ['cards', 'pills', 'segmented', 'search'].includes(rule.widget)
+    ? rule.widget : defaults.widget || 'pills'
+  const columns = Number(rule.grid_columns)
+  return {
+    widget,
+    gridColumns: Number.isInteger(columns) && columns >= 1 && columns <= 4
+      ? columns : defaults.gridColumns || 3,
+    badge: rule.badge === 'hide' ? false : rule.badge === 'show' ? true : defaults.badge ?? true,
+  }
+}
+
+export function setBuyerCategories(choices, values) {
+  let rows = typeChoicesFrom({ type_choices: choices }).filter((row) => values.includes(row.unit_category))
+  for (const category of values)
+    if (!rows.some((row) => row.unit_category === category))
+      rows = addTypeChoice(rows, { unit_category: category, unit_type: '' })
+  return rows
+}
+
+export function setBuyerTypes(choices, category, values) {
+  const rows = typeChoicesFrom({ type_choices: choices })
+  let result = rows.filter((row) => row.unit_category !== category || !row.unit_type || values.includes(row.unit_type))
+  for (const type of values) result = addTypeChoice(result, { unit_category: category, unit_type: type })
+  if (!result.some((row) => row.unit_category === category))
+    result = addTypeChoice(result, { unit_category: category, unit_type: '' })
+  return result
+}
+
+export function setBuyerDestinations(choices, values) {
+  let rows = placeChoicesFrom({ place_choices: choices }).filter((row) => values.includes(row.destination))
+  for (const destination of values)
+    if (!rows.some((row) => row.destination === destination))
+      rows = addPlaceChoice(rows, { destination, developer: '', project: '' })
+  return rows
+}
+
+export function setBuyerDevelopers(choices, destination, values) {
+  let rows = placeChoicesFrom({ place_choices: choices }).filter((row) => row.destination !== destination || !row.developer || values.includes(row.developer))
+  for (const developer of values)
+    if (!rows.some((row) => row.destination === destination && row.developer === developer))
+      rows = addPlaceChoice(rows, { destination, developer, project: '' })
+  if (!rows.some((row) => row.destination === destination))
+    rows = addPlaceChoice(rows, { destination, developer: '', project: '' })
+  return rows
+}
+
+export function setBuyerProjects(choices, destination, values, projects) {
+  const original = placeChoicesFrom({ place_choices: choices })
+  let rows = original.filter((row) => row.destination !== destination || !row.project || values.includes(row.project))
+  for (const name of values) {
+    const project = projects.find((item) => item.name === name && item.destination === destination)
+    if (project) rows = addPlaceChoice(rows, { destination, developer: project.developer || '', project: name })
+  }
+  // Clearing a Phase/Compound restores its own developer branch, not a global
+  // cross-product and not an unrelated destination restriction.
+  for (const old of original.filter((row) => row.destination === destination && row.project && !values.includes(row.project)))
+    if (!rows.some((row) => row.destination === destination && row.developer === old.developer))
+      rows = addPlaceChoice(rows, { destination, developer: old.developer, project: '' })
+  if (!rows.some((row) => row.destination === destination))
+    rows = addPlaceChoice(rows, { destination, developer: '', project: '' })
+  return rows
+}
+
+export function buyerDraftForPolicy(source, schema, persisted = false) {
+  if ((source.interestCategory || source.interest_category) === 'International' &&
+      (source.internationalType || source.international_type) !== 'Real Estate')
+    return { ...source, typeChoices: [], placeChoices: [], minBeds: '', nanny: 'Any', preferredFinishing: '', preferredDeliveryDate: '', buyerBudget: undefined, rentBudget: undefined, downPaymentBudget: undefined, monthlyInstallmentBudget: undefined, budgetCurrency: '' }
+  return persisted ? { ...source } : { ...source, ...clearHiddenBuyerDraft(source, schema) }
+}
+
+export function buyerPayloadForPolicy(payload, schema, persisted = false) {
+  if (persisted) return payload
+  const result = { ...payload }
+  const keys = {
+    unit_category: ['preferred_unit_category'],
+    unit_type: ['preferred_unit_type'],
+    destination: ['preferred_destination'],
+    finishing_type: ['preferred_finishing_type', 'finishing_type'],
+    delivery_date: ['preferred_delivery_date', 'delivery_date'],
+    min_beds: ['min_beds'],
+    nanny: ['nanny'],
+    developer: ['preferred_developer'],
+    project: ['preferred_compound'],
+  }
+  for (const [field, names] of Object.entries(keys))
+    if (buyerPolicyField(schema, field).mode === 'Hidden')
+      for (const name of names) delete result[name]
+  // New hidden location restrictions are omitted inside canonical child rows,
+  // except a Compound's actual developer, which is its relational parent.
+  const hidden = (key) => buyerPolicyField(schema, key).mode === 'Hidden'
+  if (Array.isArray(result.place_choices)) result.place_choices = result.place_choices.map((row) => {
+    const choice = { ...row }
+    if (hidden('project')) delete choice.project
+    if (hidden('developer') && (hidden('project') || !row.project)) delete choice.developer
+    return choice
+  })
+  return result
 }
 
 export function hiddenBuyerCriteria(source, schema) {

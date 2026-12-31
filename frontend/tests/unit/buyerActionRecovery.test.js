@@ -3,9 +3,30 @@ import { readFileSync } from 'node:fs'
 import {
   restoredActionInterestStatus,
   contactNeedsCorrection,
+  immediateSuccessor,
 } from '../../src/utils/interestWorkflow'
 
 describe('Buyer action recovery', () => {
+  it('follows only a saved immediate successor, never a scheduled or completed replay', () => {
+    const successor = { name: 'CALL', action_type: 'Call', workflow_status: 'Due' }
+    const replay = { idempotent: true, successor_action: successor, action: { result_data: JSON.stringify({ next_action: { execute_now: 1 } }) } }
+    expect(immediateSuccessor(replay)).toEqual(successor)
+    expect(immediateSuccessor({ ...replay, action: { result_data: { next_action: { execute_now: '0' } } } })).toBeNull()
+    expect(immediateSuccessor({ ...replay, successor_action: { ...successor, event: 'SCHEDULED' } })).toBeNull()
+    expect(immediateSuccessor({ ...replay, successor_action: { ...successor, workflow_status: 'Completed' } })).toBeNull()
+    expect(immediateSuccessor({ ...replay, action: { result_data: '{invalid' } })).toBeNull()
+    expect(immediateSuccessor(null)).toBeNull()
+  })
+
+  it('opens the same Do Now form on compact screens and never dials on submit or replay', () => {
+    const lead = readFileSync('src/pages/Lead.vue', 'utf8')
+    const handoff = lead.slice(lead.indexOf('async function handleUnifiedActionSubmitted'), lead.indexOf('function selectInterestUnits'))
+    expect(handoff).toContain('openUnifiedAction(successor, { forceImmediate: true })')
+    expect(handoff).not.toContain('executePhoneCall(')
+    expect(lead).toContain('@start-call="executePhoneCall"')
+    expect(readFileSync('src/router.js', 'utf8')).toContain("import('@/pages/Lead.vue')")
+  })
+
   it('restores the exact pre-showing stage for cancellation and missed appointments', () => {
     const interest = { name: 'I', workflow_status: 'Showing Scheduled' }
     for (const stage of ['Offer Accepted', 'Negotiating', 'Shown - Considering', 'Shown - Interested']) {

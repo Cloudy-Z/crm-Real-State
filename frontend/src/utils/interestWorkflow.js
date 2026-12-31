@@ -346,6 +346,18 @@ export function contactNeedsCorrection(result) {
   return ['Wrong Number', 'Invalid / Disconnected'].includes(result)
 }
 
+// A response-lost retry may contain a different local draft. Never launch a
+// dialer for a scheduled, already completed, or ambiguous saved successor.
+export function immediateSuccessor(result) {
+  const successor = result?.successor_action
+  if (!successor?.name || successor.event || !['Planned', 'Due'].includes(successor.workflow_status)) return null
+  let saved = result.action?.result_data
+  if (typeof saved === 'string') {
+    try { saved = JSON.parse(saved) } catch { return null }
+  }
+  return [true, 1, '1'].includes(saved?.next_action?.execute_now) ? successor : null
+}
+
 export function closingProjectedStatus(outcome, currentStatus = 'Closing') {
   return (
     {
