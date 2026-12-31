@@ -228,17 +228,23 @@ class CRMLead {
 }
 ```
 
-### `onCreateLead` / `on_create_lead` _(CRM Lead only)_
+### `onCreateLead` / `on_create_lead` _(CRM Call Log only)_
 
-Fires when a lead is being created through the CRM Lead creation flow.
+Register this hook on **CRM Call Log**. The Call Log dialog awaits it before sending **Create Lead**. It receives the current call, the proposed Lead details and a callback that closes that call's dialog. Use `onBeforeCreate` on CRM Lead for an ordinary New Lead modal instead.
 
 ```js
-class CRMLead {
-	onCreateLead(leadData) {
-		console.log("Creating lead with data:", leadData);
+class CRMCallLog {
+	async onCreateLead(log, details, close) {
+		if (log._lead || log._deal) {
+			close();
+			return false;
+		}
+		// Otherwise allow the server to create or reuse the linked Lead.
 	}
 }
 ```
+
+Controllers run in sequence. Define only one alias per controller: `onCreateLead` takes precedence. An explicit `false` stops later controllers and the request; omit `close()` to keep the dialog open for correction. If the server confirms the link but navigation fails, open the linked Lead rather than inserting it again.
 
 ### `convertToDeal` / `convert_to_deal` _(CRM Lead only)_
 

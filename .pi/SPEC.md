@@ -54,7 +54,7 @@ class CRMLead {
 | `onSave` | `on_save` | After a successful save |
 | `onError` | `on_error` | When a save fails |
 | `onBeforeCreate` | `on_before_create` | Before a new document is created via modal |
-| `onCreateLead` | `on_create_lead` | CRM Lead only — lead creation flow |
+| `onCreateLead` | `on_create_lead` | CRM Call Log → Create Lead, before the request. Receives `(log, details, close)`. Return `false` to cancel. |
 | `convertToDeal` | `convert_to_deal` | CRM Lead only — lead to deal conversion |
 
 All hooks are optional. All hooks can be `async`.
