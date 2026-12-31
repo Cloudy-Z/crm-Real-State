@@ -13,7 +13,7 @@ describe('Unit intake contract', () => {
     expect(rendered({persistedOwner:'OWNER-1'}).find(f=>f.fieldname==='owner_lead').read_only).toBe(1)
     expect(rendered({}).find(f=>f.fieldname==='status').read_only).toBe(1)
     expect(rendered({isNew:true}).some(f=>f.fieldname==='unit_layout')).toBe(false)
-    expect(rendered({}).some(f=>f.fieldname==='payment_sheet')).toBe(true)
+    expect(rendered({}).some(f=>f.fieldname==='payment_sheet')).toBe(false)
   })
   it('preserves standalone locations without injecting a price or trusted state', () => {
     expect(ownerIntakePayload({owner_lead:'other',status:'Sold',listing_purpose:'For Rent',destination:'Coast',project:'',fast_selling:1,installments_status:'None',room_counts_confirmed:1})).toEqual({listing_purpose:'For Rent',destination:'Coast',project:'',fast_selling:1,installments_status:'None',room_counts_confirmed:1})

@@ -1,5 +1,6 @@
 import { realEstateDependentLinkFilters } from './realEstate'
 import { evaluateDependsOnValue } from './expressions'
+import { BUILTIN_DOCUMENTS, listingEvidencePayload } from './websiteListing'
 
 // Match by field name even when an installed custom layout moves fields.
 const intakeInput = new Set([
@@ -11,10 +12,13 @@ const intakeInput = new Set([
   'remaining_maintenance', 'rental_monthly_rate', 'rental_daily_rate',
 ])
 const projections = new Set(['total_at_contract', 'over_gross', 'down_payment', 'total_selling_price', 'total_maintenance'])
-const evidence = new Set(['unit_layout', 'payment_sheet', 'unit_photo', 'building_design'])
+const evidence = new Set(BUILTIN_DOCUMENTS)
+const listingManaged = new Set([...evidence, 'website_documents', 'list_on_website'])
 const identities = new Set(['unit_number', 'unit_category', 'physical_unit_type', 'inventory_type', 'destination', 'owner_lead'])
 const classification = new Set(['listing_purpose', 'unit_category', 'inventory_type', 'physical_unit_type', 'owner_lead'])
 const location = new Set(['destination', 'developer', 'project'])
+const finance = new Set(['paid', 'remaining', 'over_type', 'over_price', 'maintenance_included', 'paid_maintenance', 'remaining_maintenance', 'rental_monthly_rate', 'rental_daily_rate', 'installments_status', ...projections])
+const ownerPaperwork = new Set(['owner_documents', 'listing_agreement_type', 'listing_agreement_reference', 'listing_agreement_signed_on', 'listing_agreement_expires_on', 'listing_commission_percent', 'listing_agreement_file'])
 const modeInputs = new Set(['developer', 'project', 'floor', 'number_of_floors', 'bua', 'land_area', 'garden_area', 'roof_area', 'terrace_area', 'bedrooms', 'bathrooms', 'has_nanny_room', 'has_driver_room', 'has_storage_room', 'has_parking', 'fast_selling', 'installments_status'])
 const nonRequiredInputs = new Set(['has_nanny_room', 'has_driver_room', 'has_storage_room', 'has_parking', 'fast_selling', 'installments_status'])
 const roomFields = ['bedrooms', 'bathrooms', 'has_nanny_room', 'has_driver_room', 'room_counts_confirmed']
@@ -29,9 +33,22 @@ function activeSettings(doc, settings) {
   return settings
 }
 
+// One progression for Unit, Owner and the document section. This controls
+// presentation only: the Unit controller remains the final authority.
+export function unitIntakeStep(doc, { typeSettings = null, schema = null } = {}) {
+  const settings = activeSettings(doc, typeSettings)
+  if (!doc.unit_category || !doc.inventory_type || !settings) return 0
+  const standalone = checked(settings.can_exist_outside_compound)
+  if (!doc.destination || ((!standalone || schema?.fields?.project?.mode === 'Required') && !doc.project) ||
+    ((doc.project || schema?.fields?.developer?.mode === 'Required') && !doc.developer)) return 1
+  const emptyLand = checked(settings.is_land) && checked(doc.is_empty_land)
+  if (!String(doc.unit_number || '').trim() || !doc.delivery_date || (!emptyLand && !doc.finishing_type)) return 2
+  return 3
+}
+
 // Only readable, active master settings may change the form. Never infer land
 // from a label/category, or treat missing/denied settings as an empty-land grant.
-export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false, persistedOwner = '', persistedDoc = {}, isNew = false, progressive = false, schema = null } = {}) {
+export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false, persistedOwner = '', persistedDoc = {}, isNew = false, progressive = false, schema = null, canConfirmHandover = true } = {}) {
   const settings = activeSettings(doc, typeSettings)
   const land = Boolean(settings && checked(settings.is_land))
   const standalone = Boolean(settings && checked(settings.can_exist_outside_compound))
@@ -43,6 +60,10 @@ export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false,
     if (!intakeInput.has(key) && !identities.has(key) && !projections.has(key)) continue
     const changes = {}
     if (rule.label) changes.label = rule.label
+    if (['', 'cards', 'pills', 'segmented', 'search'].includes(rule.widget)) changes.widget = rule.widget
+    if (Number.isInteger(rule.grid_columns) && rule.grid_columns >= 0 && rule.grid_columns <= 4) changes.grid_columns = rule.grid_columns
+    if (['', 'show', 'hide'].includes(rule.badge)) changes.badge = rule.badge
+    changes.property_choices = true
     if (modeInputs.has(key) && (!['developer', 'project'].includes(key) || standalone)) {
       if (rule.mode === 'Hidden') Object.assign(changes, { hidden: 1, reqd: 0, mandatory_depends_on: '' })
       if (rule.mode === 'Optional') Object.assign(changes, { reqd: 0, mandatory_depends_on: '' })
@@ -51,11 +72,11 @@ export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false,
     }
     policy[key] = changes
   }
-  policy.listing_purpose = { hidden: 0, label: 'Available for', reqd: 1, read_only: !isNew && !ownerIntake && persistedDoc.status && persistedDoc.status !== 'Available' ? 1 : 0,
+  policy.listing_purpose = { ...(policy.listing_purpose || {}), hidden: 0, label: policy.listing_purpose?.label || 'Available for', reqd: 1, read_only: !isNew && !ownerIntake && persistedDoc.status && persistedDoc.status !== 'Available' ? 1 : 0,
     rent_allowed: doc.inventory_type === 'Resale' && Boolean(doc.owner_lead) && (schema?.market?.resale_rent !== false || listingPurposeSides(persistedDoc.listing_purpose).includes('Rent')) }
   const selectedSides = listingPurposeSides(doc.listing_purpose || 'For Sale')
-  if (!selectedSides.includes('Buy')) for (const key of ['paid','remaining','over_price','over_type','maintenance_included','paid_maintenance','remaining_maintenance', ...projections]) policy[key] = { hidden: 1, reqd: 0, mandatory_depends_on: '' }
-  if (!selectedSides.includes('Rent')) for (const key of ['rental_monthly_rate','rental_daily_rate']) policy[key] = { hidden: 1, reqd: 0, mandatory_depends_on: '' }
+  if (!selectedSides.includes('Buy')) for (const key of ['paid','remaining','over_price','over_type','maintenance_included','paid_maintenance','remaining_maintenance', ...projections]) policy[key] = { ...(policy[key] || {}), hidden: 1, reqd: 0, mandatory_depends_on: '' }
+  if (!selectedSides.includes('Rent')) for (const key of ['rental_monthly_rate','rental_daily_rate']) policy[key] = { ...(policy[key] || {}), hidden: 1, reqd: 0, mandatory_depends_on: '' }
   const hide = key => { policy[key] = { ...(policy[key] || {}), hidden: 1, reqd: 0, mandatory_depends_on: '' } }
   if (isNew || ownerIntake) {
     for (const key of ['unit_number', 'inventory_type', 'physical_unit_type', 'destination', 'finishing_type', 'delivery_date', 'area_uom', 'pricing_method']) {
@@ -63,10 +84,19 @@ export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false,
     }
   }
   for (const key of projections) policy[key] = { ...(policy[key] || {}), read_only: 1, reqd: 0, mandatory_depends_on: '' }
-  policy.status = { read_only: 1, reqd: 0, mandatory_depends_on: '', ...(ownerIntake ? { hidden: 1 } : {}) }
+  policy.status = { ...(policy.status || {}), read_only: 1, reqd: 0, mandatory_depends_on: '', ...(ownerIntake ? { hidden: 1 } : {}) }
   if (ownerIntake || persistedOwner) policy.owner_lead = { ...(policy.owner_lead || {}), read_only: 1 }
   if (ownerIntake) policy.inventory_type = { ...(policy.inventory_type || {}), read_only: 1 }
-  if (isNew || ownerIntake) for (const key of evidence) hide(key)
+  if (!canConfirmHandover) {
+    for (const key of ['handover_confirmed', 'handover_confirmed_on']) {
+      if (isNew) hide(key)
+      else policy[key] = { ...policy[key], read_only: 1, reqd: 0, mandatory_depends_on: '' }
+    }
+  }
+  if (!doc.owner_lead || isNew) for (const key of ownerPaperwork) hide(key)
+  // Raw evidence fields/tables/toggles are replaced by one shared reactive
+  // Listing Documents section on every Unit path, including historical edits.
+  for (const key of listingManaged) hide(key)
   policy.is_empty_land = {
     label: 'I confirm this is empty land',
     description: 'Check only after explicitly confirming that this land is empty. The Unit Type alone does not confirm it.',
@@ -91,16 +121,21 @@ export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false,
   if (emptyLand) {
     hide('bua')
     hide('finishing_type')
-    if (!doc.unit_layout) hide('unit_layout')
-    else if (!isNew && !ownerIntake) policy.unit_layout = { depends_on: '' }
   }
   if (progressive && (isNew || ownerIntake)) {
-    const classified = Boolean(doc.unit_category && doc.inventory_type && settings)
-    const located = classified && Boolean(doc.destination)
-    for (const key of [...intakeInput, ...projections, ...identities, 'status']) {
+    const step = unitIntakeStep(doc, { typeSettings, schema })
+    for (const key of [...intakeInput, ...projections, ...identities, 'status', 'handover_confirmed', 'handover_confirmed_on']) {
       if (classification.has(key)) continue
-      if (!classified || (!located && !location.has(key))) hide(key)
+      if (step < 1 || (step < 2 && !location.has(key)) || (step < 3 && finance.has(key))) hide(key)
     }
+    hide('scheduled_showings')
+    if (!doc.destination) { hide('developer'); hide('project') }
+    if (settings && !standalone && step >= 1 && doc.destination) {
+      policy.project = { ...policy.project, reqd: 1, mandatory_depends_on: '' }
+    }
+    if (!ownerIntake && doc.inventory_type === 'Primary') hide('owner_lead')
+    if (!ownerIntake && doc.inventory_type === 'Resale') policy.owner_lead = { ...policy.owner_lead, reqd: 1 }
+    if (!doc.owner_lead && !ownerIntake) hide('pricing_method')
     if (!doc.unit_category || !doc.inventory_type) hide('physical_unit_type')
   }
   return policy
@@ -108,7 +143,8 @@ export function unitFieldPolicy(doc, { typeSettings = null, ownerIntake = false,
 
 export function ownerIntakePayload(doc, options) {
   const guarded = options ? unitDraftPayload(doc, options.tabs || [], { ...options, ownerIntake: true }) : doc
-  return Object.fromEntries(Object.entries(guarded).filter(([key, value]) => intakeInput.has(key) && value !== undefined))
+  return Object.fromEntries(Object.entries(guarded).filter(([key, value]) => (intakeInput.has(key) || listingManaged.has(key)) && value !== undefined).map(([key, value]) => [key, key === 'website_documents'
+    ? (Array.isArray(value) ? value : []).map(row => ({ document_key: row.document_key, file: row.file || '' })) : value]))
 }
 
 function sectionColumns(section, doc, options, policy, filters) {
@@ -118,7 +154,7 @@ function sectionColumns(section, doc, options, policy, filters) {
   ;(section.columns || []).forEach((column, columnIndex) => {
     ;(column.fields || []).forEach((field, index) => {
       const key = field.fieldname
-      if ((options.isNew || ownerIntake) && evidence.has(key)) return
+      if (listingManaged.has(key)) return
       if (ownerIntake && !intakeInput.has(key) && !projections.has(key) && !['owner_lead', 'inventory_type'].includes(key)) return
       const changes = policy[key] || {}
       const rule = options.schema?.fields?.[key]
@@ -126,7 +162,7 @@ function sectionColumns(section, doc, options, policy, filters) {
       // never move a field into another section or manufacture metadata.
       const target = Number.isInteger(rule?.column) && rule.column > 0 && rule.column <= Math.min(3, columns.length) ? rule.column - 1 : columnIndex
       const rank = Number.isInteger(rule?.position) && rule.position > 0 && rule.position <= 999 ? rule.position : (index + 1) * 10
-      const transformed = { ...field, ...(filters[key] || {}), ...changes,
+      const transformed = { ...field, property_choices: true, ...(filters[key] || {}), ...changes,
         ...(field.hidden && key !== 'listing_purpose' ? { hidden: 1, reqd: 0, mandatory_depends_on: '' } : {}),
         ...((field.read_only && key !== 'listing_purpose') || field.fieldtype === 'Read Only' ? { read_only: 1, reqd: 0, mandatory_depends_on: '' } : {}),
       }
@@ -145,9 +181,17 @@ export function unitFormTabs(tabs, doc, options = {}) {
   const policy = unitFieldPolicy(doc, options)
   const hasPurpose = (tabs || []).some(tab => (tab.sections || []).some(section => (section.columns || []).some(column => (column.fields || []).some(field => field.fieldname === 'listing_purpose'))))
   const layouts = hasPurpose ? tabs : [{ name: 'unit_purpose', label: 'Available for', sections: [{ name: 'unit_purpose', columns: [{ name: 'purpose', fields: [{ fieldname: 'listing_purpose', fieldtype: 'Select', label: 'Available for', options: 'For Sale\nFor Rent\nFor Sale or Rent' }] }] }] }, ...(tabs || [])]
-  return (layouts || []).map(tab => ({ ...tab, sections: (tab.sections || []).map(section => ({
-    ...section, columns: sectionColumns(section, doc, options, policy, filters),
-  })).filter(section => section.columns.length) })).filter(tab => tab.sections.length)
+  return (layouts || []).map(tab => ({ ...tab, sections: (tab.sections || []).map(section => {
+    let columns = sectionColumns(section, doc, options, policy, filters)
+    // Installed physical columns retain their names/order. Only a long, flat
+    // financial section on a new intake gets balanced, consecutive columns.
+    if ((options.isNew || options.ownerIntake) && columns.length === 1 && columns[0].fields.length >= 6 && columns[0].fields.some(field => projections.has(field.fieldname)) && columns[0].fields.every(field => projections.has(field.fieldname) || ['paid', 'remaining', 'over_type', 'over_price', 'maintenance_included', 'paid_maintenance', 'remaining_maintenance', 'rental_monthly_rate', 'rental_daily_rate'].includes(field.fieldname))) {
+      const fields = columns[0].fields
+      const size = Math.ceil(fields.length / 3)
+      columns = Array.from({ length: 3 }, (_, index) => ({ ...columns[0], name: `${columns[0].name || 'finance'}_${index}`, fields: fields.slice(index * size, (index + 1) * size) })).filter(column => column.fields.length)
+    }
+    return { ...section, columns }
+  }).filter(section => section.columns.length) })).filter(tab => tab.sections.length)
 }
 
 // Used by generic form validation/rendering as a separate policy layer. Form
@@ -161,6 +205,7 @@ export function unitLayoutPolicy(tabs, doc, options = {}) {
       for (const column of section.columns || []) {
         for (const field of column.fields || []) {
           const key = field.fieldname
+          policy[key] = { property_choices: true, ...(policy[key] || {}) }
           if ((field.hidden && key !== 'listing_purpose') || section.hidden || tab.hidden ||
             (options.ownerIntake && !intakeInput.has(key) && !projections.has(key) && !['owner_lead', 'inventory_type'].includes(key))) {
             policy[key] = { ...(policy[key] || {}), hidden: 1, reqd: 0, mandatory_depends_on: '' }
@@ -226,6 +271,7 @@ export function unitDraftPayload(doc, tabs, options = {}) {
       }
     }
   }
+  if (options.listingDocuments) Object.assign(payload, listingEvidencePayload(doc, original, options.listingDocuments))
   return payload
 }
 
@@ -264,9 +310,12 @@ export function unitPolicyValidation(tabs, doc, options = {}) {
 }
 
 export function unitIntakeStage(doc, options = {}) {
-  if (!doc.unit_category || !doc.inventory_type || !activeSettings(doc, options.typeSettings)) return 'Choose the Unit Category, Inventory Type and an active Unit Type to continue.'
-  if (!doc.destination) return 'Choose the Destination and applicable Compound location to continue.'
-  return 'Complete the property details. Pricing may remain unset; attach private evidence after saving.'
+  return [
+    'Choose the Unit Category, Inventory Type and an active Unit Type to continue.',
+    'Choose the Destination and applicable Compound location to continue.',
+    'Enter the Unit Number, delivery month and applicable finishing details. Pricing may remain unset.',
+    'Pricing may remain unset. Keep List on Website off to save internally without listing documents.',
+  ][unitIntakeStep(doc, options)]
 }
 
 // A fresh instance belongs to one form/dialog. One permission-aware API supplies
@@ -342,7 +391,63 @@ export async function syncUnitProject(doc, previous, call) {
   doc.destination = row.destination || ''
 }
 
+// Per-form dependency tracking. The latest request is the only one allowed to
+// write; timeout/retry avoids keeping Save disabled after a lost connection.
+export function createUnitIntakeDependencies(call, state = {}) {
+  Object.assign(state, { projectPending: false, ownerPending: false, projectError: '', ownerError: '' })
+  let projectSequence = 0, ownerSequence = 0, stopped = false
+  let projectFlight = Promise.resolve(), ownerFlight = Promise.resolve()
+  const bounded = promise => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Request timed out')), 15000)
+    Promise.resolve(promise).then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+  function project(doc, previous = {}) {
+    const request = ++projectSequence
+    state.projectPending = false; state.projectError = ''
+    if (stopped || !doc.project || doc.project === previous.project) return Promise.resolve()
+    state.projectPending = true
+    projectFlight = syncUnitProject(doc, previous, async (method, params) => {
+      const row = await bounded(call(method, params))
+      if (stopped || request !== projectSequence) return null
+      if (!row || typeof row !== 'object' || !Object.hasOwn(row, 'destination') || !Object.hasOwn(row, 'developer')) throw new Error('Invalid Compound response')
+      return row
+    }).catch(() => {
+      if (!stopped && request === projectSequence) state.projectError = 'Could not load the Compound geography. Retry before saving; your entered values are preserved.'
+    }).finally(() => { if (!stopped && request === projectSequence) state.projectPending = false })
+    return projectFlight
+  }
+  function owner(doc) {
+    const request = ++ownerSequence
+    state.ownerPending = false; state.ownerError = ''
+    if (stopped || doc.listing_purpose) return Promise.resolve()
+    const owner = doc.owner_lead
+    if (!owner) { doc.listing_purpose = 'For Sale'; return Promise.resolve() }
+    state.ownerPending = true
+    ownerFlight = (async () => {
+      try {
+        const row = await bounded(call('frappe.client.get_value', { doctype: 'CRM Lead', filters: owner, fieldname: 'owner_intent' }))
+        if (stopped || request !== ownerSequence || doc.owner_lead !== owner || doc.listing_purpose) return
+        if (!row || typeof row !== 'object' || !Object.hasOwn(row, 'owner_intent')) throw new Error('Invalid Owner response')
+        doc.listing_purpose = ({ Rent: 'For Rent', 'Sell or Rent': 'For Sale or Rent' })[row.owner_intent] || 'For Sale'
+      } catch {
+        if (!stopped && request === ownerSequence) state.ownerError = 'Could not load Owner intent. Retry or choose Available for explicitly before saving.'
+      } finally { if (!stopped && request === ownerSequence) state.ownerPending = false }
+    })()
+    return ownerFlight
+  }
+  return { state, project, owner, async wait() { await Promise.all([projectFlight, ownerFlight]) },
+    retry(doc) { return Promise.all([state.projectError ? project(doc) : Promise.resolve(), state.ownerError ? owner(doc) : Promise.resolve()]) },
+    dispose() { stopped = true; ++projectSequence; ++ownerSequence },
+  }
+}
+
 const readinessLabels = {
+  commercial_review_on_save: 'Price, availability and required Unit details will be checked when you save.',
+  listing_policy_invalid: 'Ask a manager to review and republish the Listing Document Policy.',
+  owner_price_approvals: 'Approve both sale and rental prices for a dual listing.',
+  owner_ownership_file_available: 'Restore the verified proof of ownership.',
+  owner_id_file_available: 'Restore the verified Owner ID document.',
+  owner_agreement_file_available: 'Restore the signed listing agreement.',
   owner_reentry_confirmation: 'Confirm Still Available with the Owner after lease release', owner_listing_status: 'Complete the Owner listing workflow', owner_listing_eligibility: 'Verify Owner evidence, agreement and listing dates',
   positive_sale_price: 'Set a positive Total Selling Price', positive_rent: 'Enter a monthly or daily rent', positive_area: 'Enter built-up or land area',
   room_counts_confirmed: 'Confirm the bedroom and bathroom counts', installments_status: 'Confirm whether installments remain',

@@ -31,6 +31,10 @@
   />
 
   <div class="flex-1 overflow-y-auto">
+    <div v-if="doctype === 'Real Estate Unit' && readinessState.error" class="flex flex-wrap items-center gap-3 px-5 py-3 text-xs text-ink-gray-6" role="alert">
+      {{ __(readinessState.error) }}
+      <Button type="button" :label="__('Retry readiness check')" :disabled="readinessState.pending" @click="refreshReadiness" />
+    </div>
     <div
       v-if="records.data?.data?.length"
       class="divide-y border-t"
@@ -51,6 +55,11 @@
             </span>
           </div>
         </div>
+        <Tooltip v-if="doctype === 'Real Estate Unit'" :text="listingReadinessTooltip(readinessState.results[record.name])">
+          <span tabindex="0" class="max-w-48 rounded-full px-2.5 py-1 text-xs" :class="readinessState.results[record.name]?.ready ? 'bg-green-50 text-green-800' : readinessState.results[record.name]?.missing?.length ? 'bg-surface-orange-1 text-ink-orange-3' : 'bg-surface-gray-2 text-ink-gray-6'">
+            {{ readinessState.pending && !readinessState.results[record.name] ? __('Checking…') : __(listingReadinessLabel(readinessState.results[record.name])) }}
+          </span>
+        </Tooltip>
         <Button
           icon="edit-3"
           variant="ghosted"
@@ -80,8 +89,9 @@ import ViewBreadcrumbs from '@/components/ViewBreadcrumbs.vue'
 import LayoutHeader from '@/components/LayoutHeader.vue'
 import ViewControls from '@/components/ViewControls.vue'
 import EmptyState from '@/components/ListViews/EmptyState.vue'
-import { ListFooter, createResource } from 'frappe-ui'
-import { computed, ref, watch } from 'vue'
+import { createListingReadinessBatch, listingReadinessLabel, listingReadinessTooltip } from '@/utils/websiteListing'
+import { ListFooter, Tooltip, call, createResource } from 'frappe-ui'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const route = useRoute()
@@ -100,6 +110,21 @@ const defaultViewName = computed(() => pageConfig.value.defaultViewName || `${ro
 const primaryField = computed(() => pageConfig.value.primaryField || 'name')
 const secondaryFields = computed(() => pageConfig.value.secondaryFields || [])
 const fieldLabels = computed(() => pageConfig.value.fieldLabels || {})
+
+const readinessState = reactive({})
+const readiness = createListingReadinessBatch(call, readinessState)
+const visibleNames = computed(() => (records.value?.data?.data || []).map(row => row.name))
+watch(() => [doctype.value, visibleNames.value], () => {
+  if (doctype.value === 'Real Estate Unit') readiness.update(visibleNames.value)
+  else readiness.invalidate()
+}, { immediate: true })
+// A refreshed page may contain the same names but changed saved data. Ordinary
+// rerenders reuse the batch; replacing list data explicitly refreshes it.
+watch(() => records.value?.data, (data, previous) => {
+  if (doctype.value === 'Real Estate Unit' && data && previous && data !== previous && JSON.stringify(data.data?.map(row => row.name)) === JSON.stringify(previous.data?.map(row => row.name))) refreshReadiness()
+})
+function refreshReadiness() { readiness.update(visibleNames.value, { force: true }) }
+onBeforeUnmount(() => readiness.invalidate())
 
 const doctypePermissions = createResource({
   url: 'real_estate_crm_customs.api.get_real_estate_doctype_permissions',

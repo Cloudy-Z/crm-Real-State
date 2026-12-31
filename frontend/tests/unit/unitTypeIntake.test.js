@@ -24,13 +24,14 @@ describe('type-driven Unit policy', () => {
     expect(layout[0].sections[1].columns[0].fields.some(item => item.fieldname === 'fast_selling')).toBe(true)
     expect(field('building_design', {}, { ownerIntake: true })).toBeUndefined()
     expect(field('building_design', {}, { isNew: true })).toBeUndefined()
-    expect(field('building_design', {}, {})).toBeDefined()
+    expect(field('building_design', {}, {})).toBeUndefined()
   })
 
   it('hides land exclusions without assuming land is empty', () => {
     const options = { typeSettings: land }
     for (const key of ['developer', 'project', 'bedrooms', 'bathrooms', 'has_nanny_room', 'has_driver_room', 'room_counts_confirmed', 'floor', 'number_of_floors', 'has_storage_room', 'has_parking', 'garden_area', 'terrace_area', 'roof_area']) expect(field(key, asset, options).hidden, key).toBe(1)
-    for (const key of ['bua', 'finishing_type', 'unit_layout', 'building_design', 'land_area']) expect(field(key, asset, options).hidden, key).toBeFalsy()
+    for (const key of ['bua', 'finishing_type', 'land_area']) expect(field(key, asset, options).hidden, key).toBeFalsy()
+    for (const key of ['unit_layout', 'building_design']) expect(field(key, asset, options)).toBeUndefined()
     expect(field('is_empty_land', asset, options)).toMatchObject({ label: 'I confirm this is empty land', depends_on: '' })
     expect(field('is_empty_land', asset, options).hidden).toBeFalsy()
   })
@@ -38,11 +39,12 @@ describe('type-driven Unit policy', () => {
   it('only explicit empty-land confirmation hides BUA/finishing/layout, never design', () => {
     const doc = { ...asset, is_empty_land: 1 }
     const options = { typeSettings: land }
-    for (const key of ['bua', 'finishing_type', 'unit_layout']) expect(field(key, doc, options).hidden).toBe(1)
-    expect(field('building_design', doc, options).hidden).toBeFalsy()
+    for (const key of ['bua', 'finishing_type']) expect(field(key, doc, options).hidden).toBe(1)
+    expect(field('building_design', doc, options)).toBeUndefined()
     const withLayout = { ...doc, unit_layout: '/private/files/layout.pdf' }
     const conditional = [{ sections: [{ columns: [{ fields: [{ fieldname: 'unit_layout', depends_on: 'eval:!doc.is_empty_land' }] }] }] }]
-    expect(field('unit_layout', withLayout, options, conditional)).toMatchObject({ depends_on: '' })
+    expect(field('unit_layout', withLayout, options, conditional)).toBeUndefined()
+    expect(unitDraftPayload(withLayout, conditional, { ...options, persistedDoc: withLayout }).unit_layout).toBe(withLayout.unit_layout)
     expect(field('is_empty_land', doc, { typeSettings: settings() }).hidden).toBe(1)
     expect(field('bua', doc, { typeSettings: settings() }).hidden).toBeFalsy()
   })
@@ -287,10 +289,15 @@ describe('effective server form schema', () => {
     expect(field('physical_unit_type', noType, options).hidden).toBeFalsy()
     expect(field('destination', noType, options).hidden).toBe(1)
     expect(field('finishing_type', asset, options).hidden).toBe(1)
-    const located = { ...asset, inventory_type: 'Primary', destination: 'COAST' }
+    const partial = { ...asset, inventory_type: 'Primary', destination: 'COAST' }
+    expect(field('project', partial, options).reqd).toBe(1)
+    expect(field('finishing_type', partial, options).hidden).toBe(1)
+    expect(unitIntakeStage(partial, options)).toContain('Compound')
+    const located = { ...partial, developer: 'D1', project: 'P1' }
     expect(field('finishing_type', located, options)).toMatchObject({ reqd: 1 })
     expect(field('delivery_date', located, options)).toMatchObject({ reqd: 1 })
     expect(unitIntakeStage(located, options)).toContain('Pricing may remain unset')
+    expect(unitIntakeStage({ ...located, unit_number: 'A1', delivery_date: '2027-04', finishing_type: 'Core & Shell' }, options)).toContain('List on Website')
     expect(field('finishing_type', {}, { progressive: true }).hidden).toBeFalsy()
     expect(field('floor', {}, { progressive: true, isNew: true }).hidden).toBe(1)
   })
