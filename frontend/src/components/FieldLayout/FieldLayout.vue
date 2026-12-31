@@ -29,7 +29,8 @@
 <script setup>
 import Section from '@/components/FieldLayout/Section.vue'
 import { useDocument } from '@/data/document'
-import { Tabs } from 'frappe-ui'
+import { PROPERTY_CHOICES_KEY, createPropertyChoiceStore } from '@/components/PropertyField/helpers'
+import { Tabs, call } from 'frappe-ui'
 import { ref, computed, provide } from 'vue'
 
 const props = defineProps({
@@ -90,6 +91,9 @@ provide('doctype', props.doctype)
 provide('preview', props.preview)
 provide('isGridRow', props.isGridRow)
 provide('fieldLayoutContext', computed(() => props.context))
+// Lazy and scoped to this form, including tab remounts. No global permission
+// cache and no requests for forms that never render a property Link choice.
+provide(PROPERTY_CHOICES_KEY, createPropertyChoiceStore(call))
 </script>
 <style scoped>
 .section:not(:has(.field)) {

@@ -93,6 +93,18 @@
             />
           </div>
         </div>
+        <p
+          v-if="state.listingPolicyInvalid"
+          role="alert"
+          data-listing-policy-invalid
+          class="rounded-lg border border-outline-gray-2 p-3 text-sm"
+        >
+          {{
+            __(
+              'The saved website document policy is invalid. Website readiness is blocked. Recovery defaults are shown below, but nothing has been repaired. Review & activate to publish this policy and recheck listings.',
+            )
+          }}
+        </p>
         <details
           v-if="state.market"
           class="rounded-lg border border-outline-gray-2 p-3"
@@ -131,6 +143,14 @@
             </label>
           </div>
         </details>
+        <ListingPolicyEditor
+          v-if="state.listingPolicy"
+          v-model="state.listingPolicy"
+          :disabled="state.busy"
+          :persistedKeys="
+            state.publishedListingPolicy?.documents.map((row) => row.key) || []
+          "
+        />
         <div
           v-if="state.operationError"
           role="alert"
@@ -312,7 +332,14 @@
                   @click="resetField(field.key)"
                 />
               </div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <p v-if="field.presentation_only" class="text-xs text-ink-gray-6">
+                {{
+                  __(
+                    'Presentation only. Identity, required answers, labels and field order stay unchanged.',
+                  )
+                }}
+              </p>
+              <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <PolicySelect
                   :modelValue="currentRule(field.key).mode"
                   :label="__('Mode for {0}', [field.label])"
@@ -356,6 +383,12 @@
                   "
                 />
               </div>
+              <PresentationPolicyEditor
+                :field="field"
+                :rule="currentRule(field.key)"
+                :disabled="state.busy"
+                @change="editField(field.key, $event)"
+              />
             </article>
           </div>
           <p
@@ -491,6 +524,15 @@
                     · {{ __('Order') }} {{ field.position || __('default') }}
                   </p>
                   <p
+                    v-if="field.widgets?.length"
+                    class="mt-1 text-xs text-ink-gray-6"
+                  >
+                    {{
+                      presentationSummary(field, field.key) ||
+                      __('Inherited choice style, grid and badges')
+                    }}
+                  </p>
+                  <p
                     v-if="field.mode === 'Hidden'"
                     class="mt-1 text-xs text-ink-gray-6"
                   >
@@ -538,6 +580,22 @@
             </p>
             <div class="max-h-80 space-y-2 overflow-y-auto">
               <article
+                v-if="state.listingPolicyInvalid"
+                data-listing-policy-repair
+                class="rounded border border-outline-gray-2 p-3"
+              >
+                <p class="font-medium">
+                  {{ __('Repair invalid website document policy') }}
+                </p>
+                <p class="mt-1 text-xs">
+                  {{
+                    __(
+                      'Replace the invalid saved policy with the policy shown in this draft, using recovery defaults unless you edited them. Activation creates a new revision and rechecks website listings.',
+                    )
+                  }}
+                </p>
+              </article>
+              <article
                 v-for="field in marketChanges"
                 :key="field.key"
                 class="rounded border border-outline-gray-2 p-3"
@@ -546,6 +604,18 @@
                 <p class="mt-1 text-xs">
                   {{ marketLabel(field, state.publishedMarket) }} →
                   {{ marketLabel(field, state.market) }}
+                </p>
+              </article>
+              <article
+                v-for="change in listingChanges"
+                :key="'listing-' + change.key"
+                class="rounded border border-outline-gray-2 p-3"
+              >
+                <p class="font-medium">
+                  {{ __('Website documents') }} · {{ __(change.label) }}
+                </p>
+                <p class="mt-1 text-xs">
+                  {{ __(change.previous) }} → {{ __(change.current) }}
                 </p>
               </article>
               <article
@@ -658,6 +728,8 @@ import {
 } from '@/composables/settings'
 import PolicySelect from './PolicySelect.vue'
 import PolicyLink from './PolicyLink.vue'
+import PresentationPolicyEditor from './PresentationPolicyEditor.vue'
+import ListingPolicyEditor from './ListingPolicyEditor.vue'
 import {
   FORM_POLICY_API,
   controlPanelDraft,
@@ -674,6 +746,11 @@ import {
   validateDraft,
   previewSelection,
   previewFields,
+  PRESENTATION_DEFAULTS,
+  presentationSummary,
+  cloneListingPolicy,
+  listingPolicyChanges,
+  validateListingDraft,
 } from '@/utils/realEstateControlPanel'
 
 const users = usersStore()
@@ -692,6 +769,9 @@ const freshState = () => ({
   published: [],
   market: null,
   publishedMarket: null,
+  listingPolicy: null,
+  publishedListingPolicy: null,
+  listingPolicyInvalid: false,
   catalog: {},
   previousAvailable: false,
   selection: { scope: 'Type', target: '', inventory_type: '', context: 'Unit' },
@@ -806,10 +886,20 @@ const marketChanges = computed(() =>
     ({ key }) => state.publishedMarket?.[key] !== state.market?.[key],
   ),
 )
-const dirty = computed(
-  () => changes.value.length > 0 || marketChanges.value.length > 0,
+const listingChanges = computed(() =>
+  listingPolicyChanges(state.publishedListingPolicy, state.listingPolicy),
 )
-const errors = computed(() => validateDraft(state.rules, state.catalog))
+const dirty = computed(
+  () =>
+    state.listingPolicyInvalid ||
+    changes.value.length > 0 ||
+    marketChanges.value.length > 0 ||
+    listingChanges.value.length > 0,
+)
+const errors = computed(() => [
+  ...validateDraft(state.rules, state.catalog),
+  ...validateListingDraft(state.listingPolicy),
+])
 const previewContext = computed(() =>
   previewSelection(state.selection, previewTypes.value),
 )
@@ -874,11 +964,12 @@ const canConfirm = computed(
 )
 
 function currentRule(key) {
-  return (
-    state.rules.find(
+  return {
+    ...PRESENTATION_DEFAULTS,
+    ...(state.rules.find(
       (rule) => sameSelection(rule, state.selection) && rule.field_key === key,
-    ) || inheritedRule(state.selection, key)
-  )
+    ) || inheritedRule(state.selection, key)),
+  }
 }
 function modeOptions(field) {
   return field.modes.map((value) => ({
@@ -898,7 +989,13 @@ function editField(key, patch) {
   state.notice = ''
 }
 function resetField(key) {
-  editField(key, { mode: 'Default', position: 0, column: 0, label: '' })
+  editField(key, {
+    mode: 'Default',
+    position: 0,
+    column: 0,
+    label: '',
+    ...PRESENTATION_DEFAULTS,
+  })
 }
 function errorMessage(error, fallback) {
   // Never render server HTML or traceback strings as markup.
@@ -919,6 +1016,9 @@ function acceptConfiguration(data) {
   state.published = canonicalRules(data.rules)
   state.market = data.market ? { ...data.market } : null
   state.publishedMarket = data.market ? { ...data.market } : null
+  state.listingPolicy = cloneListingPolicy(data.listing_policy)
+  state.publishedListingPolicy = cloneListingPolicy(data.listing_policy)
+  state.listingPolicyInvalid = data.listing_policy_invalid === true
   state.catalog = data.catalog
   state.previousAvailable = Boolean(data.previous_available)
   state.loaded = true
@@ -980,6 +1080,7 @@ async function refreshPreview() {
 function discardDraft() {
   state.rules = canonicalRules(state.published)
   state.market = state.publishedMarket ? { ...state.publishedMarket } : null
+  state.listingPolicy = cloneListingPolicy(state.publishedListingPolicy)
   state.operationError = ''
   state.notice = __('Draft discarded. Published rules are unchanged.')
 }
@@ -1001,6 +1102,7 @@ function ruleSummary(rule) {
     rule.label ? __('Label: {0}', [rule.label]) : '',
     rule.position ? __('Order: {0}', [rule.position]) : '',
     rule.column ? __('Column: {0}', [rule.column]) : '',
+    presentationSummary(rule, rule.field_key),
   ]
     .filter(Boolean)
     .join(', ')
@@ -1018,6 +1120,9 @@ async function activate(restore = false) {
             rules: canonicalRules(state.rules),
             ...(marketChanges.value.length
               ? { market: { ...state.market } }
+              : {}),
+            ...(state.listingPolicyInvalid || listingChanges.value.length
+              ? { listing_policy: cloneListingPolicy(state.listingPolicy) }
               : {}),
             expected_revision: state.revision,
           },
@@ -1169,6 +1274,8 @@ watch(
       state.published = []
       state.market = null
       state.publishedMarket = null
+      state.listingPolicy = null
+      state.publishedListingPolicy = null
       state.catalog = {}
       state.loaded = false
       controlPanelDraft.value = null

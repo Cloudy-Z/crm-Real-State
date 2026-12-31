@@ -2,9 +2,10 @@
   <div v-if="field.visible" class="field">
     <div
       v-if="
-        field.fieldtype != 'Check' &&
-        field.fieldtype != 'Button' &&
-        field.fieldtype != 'HTML'
+        !usesPropertyChoices &&
+        (field.fieldtype != 'Check' &&
+          field.fieldtype != 'Button' &&
+          field.fieldtype != 'HTML')
       "
       class="mb-2 text-sm text-ink-gray-5"
     >
@@ -18,7 +19,13 @@
         >*</span
       >
     </div>
-    <div v-if="field.fieldname === 'listing_purpose'" class="flex flex-wrap gap-3">
+    <PropertyField
+      v-if="usesPropertyChoices"
+      :field="field"
+      :doc="data"
+      @change="(value) => fieldChange(value, field)"
+    />
+    <div v-else-if="field.fieldname === 'listing_purpose'" class="flex flex-wrap gap-3">
       <label v-for="side in ['Buy', 'Rent']" :key="side" class="flex items-center gap-2 text-sm text-ink-gray-7">
         <input
           type="checkbox" :checked="listingPurposeSides(data[field.fieldname]).includes(side)"
@@ -321,6 +328,8 @@
 </template>
 <script setup>
 import { listingPurposeSides, listingPurposeValue } from '@/utils/unitIntake'
+import PropertyField from '@/components/PropertyField/PropertyField.vue'
+import { PROPERTY_CHOICES_KEY, isPropertyField } from '@/components/PropertyField/helpers'
 import MonthPicker from '@/components/Controls/MonthPicker.vue'
 import { isDeliveryField } from '@/utils/deliveryMonth'
 import PhoneInput from '@/components/Controls/PhoneInput.vue'
@@ -362,7 +371,7 @@ import {
   DateTimePicker,
   TimePicker,
 } from 'frappe-ui'
-import { computed, provide, inject, ref, unref, watchEffect } from 'vue'
+import { computed, provide, inject, ref, unref, watch, watchEffect, onBeforeUnmount, nextTick } from 'vue'
 
 const props = defineProps({
   field: { type: Object, required: true },
@@ -372,6 +381,7 @@ const data = inject('data')
 const doctype = inject('doctype')
 const preview = inject('preview')
 const isGridRow = inject('isGridRow')
+const propertyChoices = inject(PROPERTY_CHOICES_KEY, null)
 
 // Guard getMeta — skip when doctype is empty (inline/standalone mode)
 let getFormattedPercent, getFormattedFloat, getFormattedCurrency
@@ -507,7 +517,18 @@ const field = computed(() => {
   }
 
   if (field.fieldtype === 'Link' && field.options !== 'User') {
-    if (!field.create) {
+    const unitOwnerLink = field.fieldname === 'owner_lead' &&
+      field.options === 'CRM Lead' &&
+      (doctype === 'Real Estate Unit' || field.property_choices === true || field.property_choices === 1)
+    if (unitOwnerLink) {
+      // Generic nested Lead creation cannot guarantee an Owner role or verify
+      // the returned role. Keep filtered search; never attach a new Buyer.
+      field.create = undefined
+      const filters = parseLinkFilters(field.link_filters)
+      field.link_filters = Array.isArray(filters)
+        ? [...filters, ['CRM Lead', 'party_type', '=', 'Owner']]
+        : { ...(filters || {}), party_type: 'Owner' }
+    } else if (!field.create) {
       field.create = (value, close) => {
         const callback = (d) => {
           if (d) fieldChange(d.name, field)
@@ -546,12 +567,25 @@ const field = computed(() => {
       field.mandatory_depends_on,
       data.value,
     ),
-    read_only: effectiveReadOnly,
+    read_only: isPropertyField(field, doctype, data.value) &&
+      (props.field.read_only || (field.read_only_depends_on && read_only_via_depends_on))
+      ? true : effectiveReadOnly,
   }
 
   _field.visible = isFieldVisible(_field, scriptHidden)
+  if (!preview.value && props.field.hidden && isPropertyField(_field, doctype, data.value)) _field.visible = false
   return _field
 })
+
+const usesPropertyChoices = computed(() => !isGridRow && isPropertyField(field.value, doctype, data.value))
+let unregisterPropertyField
+watch([() => field.value.fieldname, () => usesPropertyChoices.value], ([name, enabled]) => {
+  unregisterPropertyField?.()
+  unregisterPropertyField = enabled && propertyChoices
+    ? propertyChoices.register(name, { field: () => field.value, change: value => fieldChange(value, field.value) })
+    : null
+}, { immediate: true })
+onBeforeUnmount(() => unregisterPropertyField?.())
 
 function isFieldVisible(field, scriptHidden) {
   if (preview.value) return true
@@ -623,6 +657,7 @@ function toggleListingPurpose(side, selected) {
 async function fieldChange(value, df) {
   // Late picker/upload callbacks cannot edit fields that became hidden/locked.
   if (!field.value.visible || field.value.read_only) return
+  const previous = data.value[df.fieldname]
   value = Array.isArray(value)
     ? value
     : typeof value === 'object' && value !== null && 'value' in value
@@ -633,6 +668,12 @@ async function fieldChange(value, df) {
     await triggerOnChange(df.fieldname, value, data.value)
   } else {
     await triggerOnChange(df.fieldname, value)
+  }
+  // Only a new parent input may select a single valid, currently empty child.
+  // Initial loads and background parent changes never prefill or erase history.
+  if (previous !== value && usesPropertyChoices.value && propertyChoices) {
+    await nextTick()
+    if (data.value[df.fieldname] === value) await propertyChoices.autoChildren(df.fieldname, data.value)
   }
 }
 </script>
