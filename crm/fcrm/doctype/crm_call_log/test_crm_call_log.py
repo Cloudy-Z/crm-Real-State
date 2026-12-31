@@ -324,7 +324,7 @@ class TestCRMCallLog(IntegrationTestCase):
 		"""Test creating a lead from call log"""
 		call = create_test_call_log(
 			type="Incoming",
-			from_number="+1234567890",
+			from_number="+12025550148",
 		)
 
 		# Create lead from call log
@@ -338,17 +338,23 @@ class TestCRMCallLog(IntegrationTestCase):
 		lead = frappe.get_doc("CRM Lead", lead_name)
 		self.assertEqual(lead.first_name, "John")
 		self.assertEqual(lead.last_name, "Doe")
-		self.assertEqual(lead.mobile_no, "+1234567890")
+		self.assertEqual(lead.mobile_no.replace("-", ""), "+12025550148")
 
 		# Verify call log was linked
 		call.reload()
 		self.assertTrue(call.has_link("CRM Lead", lead_name))
+		retry = create_lead_from_call_log(call_log={"name": call.name}, lead_details={"first_name": "Retry"})
+		self.assertEqual(retry, lead_name)
+		self.assertEqual(frappe.db.get_value("CRM Lead", retry, "first_name"), "John")
+		call.reload()
+		self.assertEqual(len([row for row in call.links if row.link_doctype == "CRM Lead"]), 1)
 
 	def test_create_lead_from_call_log_with_owner(self):
 		"""Test creating lead from call log with specific owner"""
 		call = create_test_call_log(
 			type="Outgoing",
-			to="+9876543210",
+			from_number="+12025550148",
+			to="+12025550133",
 		)
 
 		lead_name = create_lead_from_call_log(
@@ -358,12 +364,20 @@ class TestCRMCallLog(IntegrationTestCase):
 
 		lead = frappe.get_doc("CRM Lead", lead_name)
 		self.assertEqual(lead.lead_owner, "Administrator")
+		self.assertEqual(lead.mobile_no.replace("-", ""), "+12025550133")
+
+	def test_create_lead_from_call_log_explicit_number(self):
+		call = create_test_call_log(type="Outgoing", from_number="+12025550148", to="+12025550133")
+		name = create_lead_from_call_log(
+			call_log={"name": call.name}, lead_details={"first_name": "Jane", "mobile_no": "+12025550159"}
+		)
+		self.assertEqual(frappe.db.get_value("CRM Lead", name, "mobile_no").replace("-", ""), "+12025550159")
 
 	def test_create_lead_from_call_log_no_details(self):
 		"""Test creating lead from call log without lead details"""
 		call = create_test_call_log(
 			type="Incoming",
-			from_number="+1112223333",
+			from_number="+12025550148",
 		)
 
 		lead_name = create_lead_from_call_log(call_log=frappe.as_json({"name": call.name}))
@@ -371,7 +385,7 @@ class TestCRMCallLog(IntegrationTestCase):
 		# Verify lead was created with default name
 		lead = frappe.get_doc("CRM Lead", lead_name)
 		self.assertTrue(lead.first_name.startswith("Lead from call"))
-		self.assertEqual(lead.mobile_no, "+1112223333")
+		self.assertEqual(lead.mobile_no.replace("-", ""), "+12025550148")
 
 	def test_create_lead_from_call_log_invalid_call_log(self):
 		"""Test that invalid call log throws error"""

@@ -1,5 +1,5 @@
 <template>
-  <Dialog v-model="show" :options="{ size: '3xl' }">
+  <Dialog v-model="dialogShow" :disable-outside-click-to-close="isLeadCreating" :options="{ size: '3xl' }">
     <template #body>
       <div class="bg-surface-modal px-4 pb-6 pt-5 sm:px-6">
         <div class="mb-5 flex items-center justify-between">
@@ -15,19 +15,21 @@
               class="w-7"
               :tooltip="__('Edit Fields Layout')"
               :icon="EditIcon"
+              :disabled="isLeadCreating"
               @click="openQuickEntryModal"
             />
             <Button
               variant="ghost"
               class="w-7"
               icon="x"
-              @click="show = false"
+              :disabled="isLeadCreating"
+              @click="dialogShow = false"
             />
           </div>
         </div>
         <div>
           <FieldLayout v-if="tabs.data" :tabs="tabs.data" :data="lead.doc" />
-          <ErrorMessage v-if="error" class="mt-4" :message="__(error)" />
+          <ErrorMessage v-if="error" role="alert" class="mt-4" :message="__(error)" />
         </div>
       </div>
       <div class="px-4 pb-7 pt-4 sm:px-6">
@@ -36,6 +38,7 @@
             variant="solid"
             :label="__('Create')"
             :loading="isLeadCreating"
+            :disabled="isLeadCreating || saved || uncertain"
             @click="createNewLead"
           />
         </div>
@@ -53,15 +56,22 @@ import { sessionStore } from '@/stores/session'
 import { isMobileView } from '@/composables/settings'
 import { showQuickEntryModal, quickEntryProps } from '@/composables/modals'
 import { useOnboarding, useTelemetry } from 'frappe-ui/frappe'
-import { createResource } from 'frappe-ui'
+import { createResource, toast } from 'frappe-ui'
 import { useDocument } from '@/data/document'
 import {
   BUYER_ROLE,
   LEAD_ROLES,
   canonicalLeadRoleOrDefault,
 } from '@/utils/leadRole'
-import { computed, onMounted, ref, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
+import {
+  newDocumentDraft,
+  newDocumentPayload,
+  popupErrorMessage,
+  usePopupDialogModel,
+  usePopupSubmission,
+} from '@/utils/popupSubmission'
+import { computed, watch, nextTick } from 'vue'
+import { isNavigationFailure, NavigationFailureType, useRouter } from 'vue-router'
 
 const props = defineProps({
   defaults: { type: Object, default: () => ({}) },
@@ -74,8 +84,10 @@ const { updateOnboardingStep } = useOnboarding('frappecrm')
 
 const show = defineModel({ type: Boolean })
 const router = useRouter()
-const error = ref(null)
-const isLeadCreating = ref(false)
+const { loading: isLeadCreating, error, saved, uncertain, reset, insert, submit } = usePopupSubmission(
+  __('Could not create lead'),
+)
+const dialogShow = usePopupDialogModel(show, isLeadCreating)
 
 const { document: lead, triggerOnBeforeCreate } = useDocument('CRM Lead')
 
@@ -83,29 +95,49 @@ const { capture } = useTelemetry()
 
 const leadStatuses = computed(() => statusOptions('lead'))
 
+watch(show, (open) => {
+  if (!open || !reset()) return
+  lead.doc = newDocumentDraft('CRM Lead', {
+    no_of_employees: '1-10',
+    ...props.defaults,
+    party_type: canonicalLeadRoleOrDefault(props.defaults.party_type || BUYER_ROLE),
+  })
+  if (!lead.doc.lead_owner) lead.doc.lead_owner = getUser()?.name
+  seedStatus()
+}, { immediate: true, flush: 'sync' })
+
+function seedStatus() {
+  if (!lead.doc.status && leadStatuses.value[0]?.value) {
+    lead.doc.status = leadStatuses.value[0].value
+  }
+}
+
+watch(leadStatuses, seedStatus)
+
 const tabs = createResource({
   url: 'crm.fcrm.doctype.crm_fields_layout.crm_fields_layout.get_fields_layout',
   cache: ['QuickEntry', 'CRM Lead'],
   params: { doctype: 'CRM Lead', type: 'Quick Entry' },
   auto: true,
   transform: (_tabs) => {
-    return _tabs.forEach((tab) => {
+    _tabs.forEach((tab) => {
       tab.sections.forEach((section) => {
         section.columns.forEach((column) => {
           column.fields.forEach((field) => {
             if (field.fieldname == 'status') {
               field.fieldtype = 'Select'
               field.options = leadStatuses.value
-              field.prefix = getLeadStatus(lead.doc.status).color
+              field.prefix = lead.doc.status ? getLeadStatus(lead.doc.status)?.color : undefined
             }
 
-            if (field.fieldtype === 'Table') {
+            if (field.fieldtype === 'Table' && lead.doc[field.fieldname] == null) {
               lead.doc[field.fieldname] = []
             }
           })
         })
       })
     })
+    return _tabs
   },
 })
 
@@ -114,96 +146,61 @@ const createLead = createResource({
 })
 
 async function createNewLead() {
-  if (lead.doc.website && !lead.doc.website.startsWith('http')) {
-    lead.doc.website = 'https://' + lead.doc.website
-  }
-
-  await triggerOnBeforeCreate?.()
-
-  createLead.submit(
-    {
-      doc: {
-        doctype: 'CRM Lead',
-        ...lead.doc,
-        party_type: lead.doc.party_type,
-      },
+  return submit(
+    async () => {
+      if (lead.doc.website && !lead.doc.website.startsWith('http')) {
+        lead.doc.website = 'https://' + lead.doc.website
+      }
+      await triggerOnBeforeCreate?.()
+      const validation = validateLead()
+      if (validation) throw new Error(validation)
+      const doc = newDocumentPayload('CRM Lead', lead.doc)
+      return insert(() => createLead.submit({ doc }))
     },
-    {
-      validate() {
-        error.value = null
-        if (!lead.doc.first_name) {
-          error.value = __('First Name is mandatory')
-          return error.value
-        }
-        if (!LEAD_ROLES.includes(lead.doc.party_type)) {
-          error.value = __('Party Role must be Buyer or Owner')
-          return error.value
-        }
-        if (lead.doc.annual_revenue) {
-          if (typeof lead.doc.annual_revenue === 'string') {
-            lead.doc.annual_revenue = lead.doc.annual_revenue.replace(/,/g, '')
-          } else if (isNaN(lead.doc.annual_revenue)) {
-            error.value = __('Annual Revenue should be a number')
-            return error.value
-          }
-        }
-        if (
-          lead.doc.mobile_no &&
-          isNaN(lead.doc.mobile_no.replace(/[-+() ]/g, ''))
-        ) {
-          error.value = __('Mobile No. should be a number')
-          return error.value
-        }
-        if (lead.doc.email && !lead.doc.email.includes('@')) {
-          error.value = __('Invalid email address')
-          return error.value
-        }
-        if (!lead.doc.status) {
-          error.value = __('Status is required')
-          return error.value
-        }
-        isLeadCreating.value = true
-      },
-      onSuccess(data) {
+    async (data) => {
+      show.value = false
+      lead.doc = newDocumentDraft('CRM Lead')
+      try {
         capture('lead_created')
-        isLeadCreating.value = false
-        show.value = false
-        lead.doc = {}
-        router.push({ name: 'Lead', params: { leadId: data.name } })
-        updateOnboardingStep('create_first_lead', true, false, () => {
+        const failure = await router.push({ name: 'Lead', params: { leadId: data.name } })
+        if (isNavigationFailure(failure) && !isNavigationFailure(failure, NavigationFailureType.duplicated)) {
+          throw failure
+        }
+        await updateOnboardingStep('create_first_lead', true, false, () => {
           localStorage.setItem('firstLead' + user, data.name)
         })
-      },
-      onError(err) {
-        isLeadCreating.value = false
-        if (!err.messages) {
-          error.value = err.message
-          return
-        }
-        error.value = err.messages.join('\n')
-      },
+      } catch (err) {
+        toast.error(__('Lead {0} was saved, but a follow-up failed: {1}. Open this saved Lead instead of creating it again.', [
+          data.name, popupErrorMessage(err, __('Could not open saved Lead')),
+        ]), { duration: 0 })
+        throw err
+      }
     },
   )
+}
+
+function validateLead() {
+  if (!lead.doc.first_name?.trim()) return __('First Name is mandatory')
+  if (!LEAD_ROLES.includes(lead.doc.party_type)) return __('Party Role must be Buyer or Owner')
+  if (lead.doc.annual_revenue) {
+    if (typeof lead.doc.annual_revenue === 'string') {
+      lead.doc.annual_revenue = lead.doc.annual_revenue.replace(/,/g, '')
+    }
+    if (!Number.isFinite(Number(lead.doc.annual_revenue))) {
+      return __('Annual Revenue should be a number')
+    }
+  }
+  if (lead.doc.mobile_no && isNaN(String(lead.doc.mobile_no).replace(/[-+() ]/g, ''))) {
+    return __('Mobile No. should be a number')
+  }
+  if (lead.doc.email && !lead.doc.email.includes('@')) return __('Invalid email address')
+  if (!lead.doc.status) return __('Status is required')
 }
 
 function openQuickEntryModal() {
+  if (isLeadCreating.value) return
   showQuickEntryModal.value = true
   quickEntryProps.value = { doctype: 'CRM Lead' }
-  nextTick(() => (show.value = false))
+  nextTick(() => (dialogShow.value = false))
 }
-
-onMounted(() => {
-  lead.doc.no_of_employees = '1-10'
-  Object.assign(lead.doc, props.defaults)
-  lead.doc.party_type = canonicalLeadRoleOrDefault(
-    props.defaults.party_type || lead.doc.party_type || BUYER_ROLE,
-  )
-
-  if (!lead.doc?.lead_owner) {
-    lead.doc.lead_owner = getUser().name
-  }
-  if (!lead.doc?.status && leadStatuses.value[0]?.value) {
-    lead.doc.status = leadStatuses.value[0].value
-  }
-})
 </script>

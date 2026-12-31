@@ -1,5 +1,5 @@
 <template>
-  <Dialog v-model="show" :options="dialogOptions">
+  <Dialog v-model="dialogShow" :disable-outside-click-to-close="loading" :options="dialogOptions">
     <template #body>
       <div class="bg-surface-modal px-4 pb-6 pt-5 sm:px-6">
         <div class="mb-5 flex items-center justify-between">
@@ -15,20 +15,22 @@
               class="w-7"
               :tooltip="__('Edit Fields Layout')"
               :icon="EditIcon"
+              :disabled="loading"
               @click="openQuickEntryModal"
             />
             <Button
               variant="ghost"
               class="w-7"
               icon="x"
-              @click="show = false"
+              :disabled="loading"
+              @click="dialogShow = false"
             />
           </div>
         </div>
         <div v-if="tabs.data">
           <FieldLayout :tabs="tabs.data" :data="_data.doc" :doctype="doctype" />
-          <ErrorMessage class="mt-2" :message="error" />
         </div>
+        <ErrorMessage v-if="error" role="alert" class="mt-2" :message="error" />
       </div>
       <div class="px-4 pb-7 pt-4 sm:px-6">
         <div class="space-y-2">
@@ -39,6 +41,7 @@
             v-bind="action"
             :label="__(action.label)"
             :loading="loading"
+            :disabled="loading || saved || uncertain || !doctype"
           />
         </div>
       </div>
@@ -55,33 +58,46 @@ import { useDocument } from '@/data/document'
 import { isMobileView } from '@/composables/settings'
 import { showQuickEntryModal, quickEntryProps } from '@/composables/modals'
 import { createResource, ErrorMessage, call } from 'frappe-ui'
-import { ref, nextTick, watch, computed } from 'vue'
+import {
+  newDocumentDraft,
+  newDocumentPayload,
+  resolvePopupDoctype,
+  usePopupDialogModel,
+  usePopupSubmission,
+} from '@/utils/popupSubmission'
+import { reactive, nextTick, watch, computed } from 'vue'
 
 const props = defineProps({
   doctype: { type: String, required: true },
-  data: { type: Object, default: () => ({}) },
+  data: { type: [Object, String], default: () => ({}) },
 })
 
-const emit = defineEmits(['callback'])
+const emit = defineEmits(['callback', 'saving'])
 
 const { isManager } = usersStore()
 
 const show = defineModel({ type: Boolean })
 
-const loading = ref(false)
-const error = ref(null)
+const { loading, error, saved, uncertain, reset, insert, submit } = usePopupSubmission(
+  __('Could not create document'),
+)
+const dialogShow = usePopupDialogModel(show, loading)
+watch(loading, (saving) => emit('saving', saving), { flush: 'sync' })
+const doctype = resolvePopupDoctype(props.doctype)
 
-const { document: _data, triggerOnBeforeCreate } = useDocument(props.doctype)
-const { doctypeMeta } = getMeta(props.doctype)
+const { document: _data, triggerOnBeforeCreate } = doctype
+  ? useDocument(doctype)
+  : { document: reactive({ doc: {} }) }
+const { doctypeMeta } = doctype ? getMeta(doctype) : { doctypeMeta: null }
 
 const dialogOptions = computed(() => {
-  let doctype = props.doctype
+  let titleDoctype = doctype
 
-  if (doctype.startsWith('CRM ') || doctype.startsWith('FCRM ')) {
-    doctype = doctype.replace(/^(CRM |FCRM )/, '')
+  if (titleDoctype.startsWith('CRM ') || titleDoctype.startsWith('FCRM ')) {
+    titleDoctype = titleDoctype.replace(/^(CRM |FCRM )/, '')
   }
 
-  let title = __('New {0}', [doctype])
+  let title = __('New {0}', [titleDoctype])
   let size = 'xl'
   let actions = [
     {
@@ -96,15 +112,15 @@ const dialogOptions = computed(() => {
 
 const tabs = createResource({
   url: 'crm.fcrm.doctype.crm_fields_layout.crm_fields_layout.get_fields_layout',
-  cache: ['QuickEntry', props.doctype],
-  params: { doctype: props.doctype, type: 'Quick Entry' },
-  auto: true,
+  cache: ['QuickEntry', doctype],
+  params: { doctype, type: 'Quick Entry' },
+  auto: Boolean(doctype),
 })
 
 watch(
-  [tabs, doctypeMeta],
+  [tabs, () => doctypeMeta?.value],
   () => {
-    if (!tabs.data || !doctypeMeta.value) return
+    if (!tabs.data || !doctypeMeta?.value) return
 
     if (doctypeMeta.value?.autoname?.toLowerCase() === 'prompt') {
       let hasNewNameField = tabs.data.some((tab) =>
@@ -116,7 +132,7 @@ watch(
       )
 
       if (!hasNewNameField) {
-        tabs.data[0].sections[0].columns[0].fields.unshift({
+        tabs.data[0]?.sections[0]?.columns[0]?.fields.unshift({
           fieldname: '__newname',
           label: __('Name'),
           fieldtype: 'Data',
@@ -129,60 +145,54 @@ watch(
 )
 
 async function create() {
-  loading.value = true
-  error.value = null
-
-  await triggerOnBeforeCreate?.()
-
-  let doc = await call(
-    'frappe.client.insert',
-    {
-      doc: {
-        doctype: props.doctype,
-        ..._data.doc,
-      },
+  return submit(
+    async () => {
+      if (!doctype) throw new Error(__('Select a document type before creating'))
+      await triggerOnBeforeCreate?.()
+      const doc = newDocumentPayload(doctype, _data.doc)
+      return insert(() => call('frappe.client.insert', { doc }))
     },
-    {
-      onError: (err) => {
-        loading.value = false
-        if (err.error) {
-          error.value = err.error.messages?.[0]
-        }
-      },
+    (doc) => {
+      show.value = false
+      _data.doc = newDocumentDraft(doctype)
+      emit('callback', doc)
     },
   )
+}
 
-  loading.value = false
-  show.value = false
-  emit('callback', doc)
-  _data.doc = {}
+function seedTextDefault(meta) {
+  if (!meta || typeof props.data !== 'string' || !props.data) return
+  const fieldname = meta.autoname?.startsWith('field:')
+    ? meta.autoname.slice(6)
+    : meta.autoname === 'prompt'
+      ? '__newname'
+      : meta.title_field
+  if (fieldname && !_data.doc[fieldname]) _data.doc[fieldname] = props.data
 }
 
 watch(
-  doctypeMeta,
-  (meta) => {
-    if (!meta) return
-
-    let doc = {}
-
-    if (typeof props.data === 'object') {
-      Object.assign(doc, props.data)
-    } else if (meta.autoname && meta.autoname.indexOf('field:') !== -1) {
-      doc[meta.autoname.substr(6)] = props.data
-    } else if (meta.autoname && meta.autoname === 'prompt') {
-      doc.__newname = props.data
-    } else if (meta.title_field) {
-      doc[meta.title_field] = props.data
+  show,
+  (open) => {
+    if (!open || !reset()) return
+    if (!doctype) {
+      error.value = __('Select a document type before creating')
+      return
     }
-
-    nextTick(() => Object.assign(_data.doc, doc))
+    _data.doc = newDocumentDraft(
+      doctype,
+      typeof props.data === 'object' ? props.data : {},
+    )
+    seedTextDefault(doctypeMeta?.value)
   },
-  { immediate: true, deep: true },
+  { immediate: true, flush: 'sync' },
 )
 
+watch(() => doctypeMeta?.value, seedTextDefault)
+
 function openQuickEntryModal() {
+  if (loading.value) return
   showQuickEntryModal.value = true
-  quickEntryProps.value = { doctype: props.doctype }
-  nextTick(() => (show.value = false))
+  quickEntryProps.value = { doctype }
+  nextTick(() => (dialogShow.value = false))
 }
 </script>

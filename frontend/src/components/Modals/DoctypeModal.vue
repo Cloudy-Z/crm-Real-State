@@ -1,5 +1,5 @@
 <template>
-  <Dialog v-model="show" :options="{ size: 'xl' }">
+  <Dialog v-model="dialogShow" :disable-outside-click-to-close="loading" :options="{ size: 'xl' }">
     <template #body>
       <div class="bg-surface-modal px-4 pb-6 pt-5 sm:px-6">
         <div class="mb-5 flex items-center justify-between">
@@ -16,7 +16,7 @@
             <CustomActions
               v-if="document.actions?.length"
               :actions="document.actions"
-              :close="() => (show = false)"
+              :close="() => (dialogShow = false)"
             />
             <Button
               v-if="isManager() && !isMobileView"
@@ -24,13 +24,15 @@
               class="w-7"
               :tooltip="__('Edit Fields Layout')"
               :icon="EditIcon"
+              :disabled="loading"
               @click="openQuickEntryModal"
             />
             <Button
               variant="ghost"
               class="w-7"
               icon="x"
-              @click="show = false"
+              :disabled="loading"
+              @click="dialogShow = false"
             />
           </div>
         </div>
@@ -41,7 +43,7 @@
             :data="doc"
             :doctype="doctype"
           />
-          <ErrorMessage v-if="error" class="mt-4" :message="__(error)" />
+          <ErrorMessage v-if="error" role="alert" class="mt-4" :message="__(error)" />
         </div>
       </div>
       <div class="px-4 pb-7 pt-4 sm:px-6">
@@ -49,7 +51,8 @@
           <Button
             variant="solid"
             :label="editMode ? __('Update') : __('Create')"
-            :loading="editMode ? document.save.loading : create.loading"
+            :loading="loading || (editMode ? document.save?.loading : _create.loading)"
+            :disabled="loading || saved || uncertain || !doctype"
             @click="editMode ? update() : create()"
           />
         </div>
@@ -69,7 +72,15 @@ import { showQuickEntryModal, quickEntryProps } from '@/composables/modals'
 import { isMobileView } from '@/composables/settings'
 import { setupCustomizations } from '@/utils'
 import { call, createResource, toast } from 'frappe-ui'
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import {
+  newDocumentDraft,
+  newDocumentPayload,
+  popupErrorMessage,
+  resolvePopupDoctype,
+  usePopupDialogModel,
+  usePopupSubmission,
+} from '@/utils/popupSubmission'
+import { reactive, computed, watch, nextTick, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 
 const props = defineProps({
@@ -88,94 +99,106 @@ const router = useRouter()
 const { isManager } = usersStore()
 const { $dialog, $socket } = globalStore()
 
+const doctype = resolvePopupDoctype(props.doctype)
 const { document, scripts, triggerOnRender, triggerOnBeforeCreate } =
-  useDocument(props.doctype, props.docname || null)
+  doctype
+    ? useDocument(doctype, props.docname || null)
+    : { document: reactive({ doc: {} }), scripts: {} }
 
 const doc = computed(() => document.doc || {})
 
 const layout = createResource({
   url: 'crm.fcrm.doctype.crm_fields_layout.crm_fields_layout.get_fields_layout',
-  cache: ['Quick Entry', props.doctype],
-  params: { doctype: props.doctype, type: 'Quick Entry' },
-  auto: true,
+  cache: ['Quick Entry', doctype],
+  params: { doctype, type: 'Quick Entry' },
+  auto: Boolean(doctype),
 })
 
-const error = ref(null)
-const editMode = computed(() => Boolean(document.doc?.name))
+const editMode = computed(() => Boolean(props.docname))
+const { loading, error, saved, uncertain, reset, insert, submit } = usePopupSubmission(
+  editMode.value ? __('Could not update document') : __('Could not create document'),
+)
+const dialogShow = usePopupDialogModel(show, loading)
 
 const _create = createResource({
   url: 'frappe.client.insert',
-  onSuccess: (d) => {
-    document.doc = {}
-    emit('afterInsert', d)
-    show.value = false
-  },
-  onError: (err) => {
-    if (err.exc_type == 'MandatoryError') {
-      const fieldName = err.messages
-        .map((msg) => {
-          let arr = msg.split(': ')
-          return arr[arr.length - 1].trim()
-        })
-        .join(', ')
-      error.value = __('Mandatory field error: {0}', [fieldName])
-      return
-    }
-    error.value = err.messages?.[0] || 'Could not create document'
-  },
 })
 
 async function create() {
-  await triggerOnBeforeCreate?.()
-
-  _create.submit({
-    doc: {
-      doctype: props.doctype,
-      ...document.doc,
+  return submit(
+    async () => {
+      if (!doctype) throw new Error(__('Select a document type before creating'))
+      await triggerOnBeforeCreate?.()
+      const doc = newDocumentPayload(doctype, document.doc)
+      return insert(() => _create.submit({ doc }))
     },
-  })
+    (d) => {
+      show.value = false
+      document.doc = newDocumentDraft(doctype)
+      emit('afterInsert', d)
+    },
+  )
 }
 
-function update() {
-  document.save.submit(null, {
-    onSuccess: (d) => {
-      emit('afterUpdate', d)
+async function update() {
+  return submit(
+    () => document.save.submit(null, {
+      onError: (err) => {
+        error.value = popupErrorMessage(err, __('Could not update document'))
+      },
+    }),
+    (d) => {
       show.value = false
+      emit('afterUpdate', d)
     },
-    onError: (err) => {
-      error.value = err.messages?.[0] || 'Could not update document'
-    },
-  })
+  )
 }
 
 function openQuickEntryModal() {
+  if (loading.value) return
   showQuickEntryModal.value = true
   quickEntryProps.value = { doctype: props.doctype }
-  nextTick(() => (show.value = false))
+  nextTick(() => (dialogShow.value = false))
 }
 
 watch(
   () => document.doc,
   async (_doc) => {
-    if (scripts.data?.length) {
-      setupCustomizations(scripts.data, {
-        doc: _doc,
-        $dialog,
-        $socket,
-        router,
-        toast,
-        call,
-      })
+    try {
+      if (scripts.data?.length) {
+        await setupCustomizations(scripts.data, {
+          doc: _doc,
+          $dialog,
+          $socket,
+          router,
+          toast,
+          call,
+        })
+      }
+    } catch (err) {
+      error.value = popupErrorMessage(err, __('Could not prepare document'))
     }
   },
   { once: true },
 )
 
-onMounted(async () => {
-  document.doc = {
-    ...document.doc,
-    ...props.defaults,
+watch(show, (open) => {
+  if (!open || !reset()) return
+  if (!doctype) {
+    error.value = __('Select a document type before creating')
+  } else if (!editMode.value) {
+    document.doc = newDocumentDraft(doctype, props.defaults)
   }
-  await triggerOnRender()
+}, { immediate: true, flush: 'sync' })
+
+onMounted(async () => {
+  if (editMode.value) {
+    document.doc = { ...document.doc, ...props.defaults }
+  }
+  try {
+    await triggerOnRender?.()
+  } catch (err) {
+    error.value = popupErrorMessage(err, __('Could not prepare document'))
+  }
 })
 </script>

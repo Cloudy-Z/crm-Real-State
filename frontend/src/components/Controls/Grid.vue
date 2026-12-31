@@ -151,7 +151,7 @@
                         "
                         :filters="field.filters"
                         :onCreate="
-                          (value, close) => field.create(v, field, row, close)
+                          (value, close) => field.create(value, field, row, close)
                         "
                         @change="(v) => fieldChange(v, field, row)"
                       />
@@ -544,7 +544,7 @@ const {
   getFormattedCurrency,
   getGridSettings,
 } = getMeta(props.doctype)
-getMeta(props.parentDoctype)
+if (props.parentDoctype?.trim()) getMeta(props.parentDoctype)
 const { users, getUser } = usersStore()
 
 const rows = defineModel({ type: Array, default: () => [] })

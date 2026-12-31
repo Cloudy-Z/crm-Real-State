@@ -1,6 +1,6 @@
 <!-- eslint-disable vue/no-v-html -->
 <template>
-  <Dialog v-model="show">
+  <Dialog v-model="dialogShow">
     <template #body>
       <div class="bg-surface-modal px-4 pb-6 pt-5 sm:px-6">
         <div class="mb-5 flex items-center justify-between">
@@ -31,11 +31,12 @@
               ]"
             >
               <template #default>
-                <Button variant="ghost" icon="more-horizontal" />
+                <Button variant="ghost" icon="more-horizontal" :disabled="creatingLead" />
               </template>
             </Dropdown>
             <Button
               v-if="!isMobileView"
+              :disabled="creatingLead"
               variant="ghost"
               :tooltip="__('Edit Call Log')"
               :icon="EditIcon"
@@ -46,7 +47,8 @@
               icon="x"
               variant="ghost"
               class="w-7"
-              @click="show = false"
+              :disabled="creatingLead"
+              @click="dialogShow = false"
             />
           </div>
         </div>
@@ -153,6 +155,8 @@
           class="w-full"
           variant="solid"
           :label="__('Create Lead')"
+          :loading="creatingLead"
+          :disabled="!callLog?.data?.name || creatingLead"
           @click="createLead"
         />
       </div>
@@ -173,6 +177,7 @@ import TaskIcon from '@/components/Icons/TaskIcon.vue'
 import CheckCircleIcon from '@/components/Icons/CheckCircleIcon.vue'
 import FadedScrollableDiv from '@/components/FadedScrollableDiv.vue'
 import { getCallLogDetail } from '@/utils/callLog'
+import { usePopupDialogModel } from '@/utils/popupSubmission'
 import { sanitizeHTML } from '@/utils'
 import { isMobileView } from '@/composables/settings'
 import { useDoctypeModal } from '@/composables/doctypeModal'
@@ -196,34 +201,38 @@ const note = ref('')
 const task = ref('')
 
 function showNote(name) {
+  const callId = callLog.value?.data?.id
+  if (creatingLead.value || !callId) return
   showModal({
     name,
     doctype: 'FCRM Note',
     title: 'Note',
     callbacks: {
-      afterInsert: (d) => addNoteToCallLog(d, true),
+      afterInsert: (d) => addNoteToCallLog(d, true, callId),
       afterUpdate: (d) => addNoteToCallLog(d, false),
     },
   })
 }
 
 function showTask(name) {
+  const callId = callLog.value?.data?.id
+  if (creatingLead.value || !callId) return
   showModal({
     name,
     doctype: 'CRM Task',
     title: 'Task',
     defaults: { status: 'Backlog', priority: 'Low' },
     callbacks: {
-      afterInsert: (d) => addTaskToCallLog(d, true),
+      afterInsert: (d) => addTaskToCallLog(d, true, callId),
       afterUpdate: (d) => addTaskToCallLog(d, false),
     },
   })
 }
 
-async function addNoteToCallLog(_note, isInsert = false) {
+async function addNoteToCallLog(_note, isInsert = false, callId) {
   if (isInsert && _note.name) {
     await call('crm.integrations.api.add_note_to_call_log', {
-      call_sid: callLog.value?.data?.id,
+      call_sid: callId,
       note: _note,
     })
     updateOnboardingStep('create_first_note')
@@ -231,13 +240,13 @@ async function addNoteToCallLog(_note, isInsert = false) {
   } else {
     capture('note_updated')
   }
-  callLog.value?.reload?.()
+  await callLog.value?.reload?.()
 }
 
-async function addTaskToCallLog(_task, isInsert = false) {
+async function addTaskToCallLog(_task, isInsert = false, callId) {
   if (isInsert && _task.name) {
     await call('crm.integrations.api.add_task_to_call_log', {
-      call_sid: callLog.value?.data?.id,
+      call_sid: callId,
       task: _task,
     })
     updateOnboardingStep('create_first_task')
@@ -245,7 +254,7 @@ async function addTaskToCallLog(_task, isInsert = false) {
   } else {
     capture('task_updated')
   }
-  callLog.value?.reload?.()
+  await callLog.value?.reload?.()
 }
 
 const detailFields = computed(() => {
@@ -336,28 +345,36 @@ const detailFields = computed(() => {
 
 const d = ref({})
 const leadDetails = ref({})
+const creatingLead = ref(false)
+const dialogShow = usePopupDialogModel(show, creatingLead)
 
 async function createLead() {
-  await d.value.triggerOnCreateLead?.(
-    callLog.value?.data,
-    leadDetails.value,
-    () => (show.value = false),
-  )
-
-  call('crm.fcrm.doctype.crm_call_log.crm_call_log.create_lead_from_call_log', {
-    call_log: callLog.value?.data,
-    lead_details: leadDetails.value,
-  })
-    .then((d) => {
-      if (d) {
-        router.push({ name: 'Lead', params: { leadId: d } })
-      }
+  const log = callLog.value?.data
+  if (creatingLead.value || !log?.name || log._lead || log._deal) return
+  creatingLead.value = true
+  const details = leadDetails.value
+  let leadId
+  try {
+    const accepted = await d.value.triggerOnCreateLead?.(log, details, () => {
+      if (log.name === callLog.value?.data?.name) show.value = false
     })
-    .catch((err) => {
-      toast.error(
-        __('Error creating lead: {0}', [err.messages?.[0] || err.message]),
-      )
-    })
+    if (accepted === false || !show.value || log.name !== callLog.value?.data?.name) return
+    leadId = await call(
+      'crm.fcrm.doctype.crm_call_log.crm_call_log.create_lead_from_call_log',
+      { call_log: { name: log.name }, lead_details: details },
+    )
+    if (log.name !== callLog.value?.data?.name) return
+    if (!leadId) throw new Error(__('No Lead was returned. Reload the call log.'))
+    callLog.value.data._lead = leadId
+    const failure = await router.push({ name: 'Lead', params: { leadId } })
+    if (failure) throw failure
+  } catch (err) {
+    toast.error(leadId
+      ? __('Lead {0} is linked. Open it from the call log instead of creating it again.', [leadId])
+      : __('Error creating lead: {0}', [err?.messages?.[0] || err?.message || __('Please retry')]))
+  } finally {
+    creatingLead.value = false
+  }
 }
 
 function openCallLogModal() {
@@ -388,9 +405,11 @@ watch(
 watch(
   () => callLog.value?.data?.name,
   (value) => {
+    leadDetails.value = {}
     if (!value) return
     d.value = useDocument('CRM Call Log', value)
   },
+  { immediate: true },
 )
 </script>
 

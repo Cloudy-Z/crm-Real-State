@@ -342,12 +342,16 @@ export function useDocument(doctype, docname, resourceOverrides = {}) {
     await trigger(handler, rows[0])
   }
 
-  async function triggerOnCreateLead() {
-    const args = Array.from(arguments)
-    const handler = async function () {
-      await (this.onCreateLead?.(...args) || this.on_create_lead?.(...args))
+  async function triggerOnCreateLead(...args) {
+    // This hook alone has a cancellation result. Do not lose false in the
+    // generic fire-and-forget return path or invoke a second alias after it.
+    for (const controller of getControllers()) {
+      const handler = controller.onCreateLead ?? controller.on_create_lead
+      if (typeof handler === 'function' && (await handler.apply(controller, args)) === false) {
+        return false
+      }
     }
-    await trigger(handler)
+    return true
   }
 
   async function triggerConvertToDeal() {

@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { resolvePopupDoctype } from '@/utils/popupSubmission'
 
 export const showCreateDocumentModal = ref(false)
 export const createDocumentDoctype = ref('')
@@ -6,11 +7,12 @@ export const createDocumentData = ref({})
 export const createDocumentCallback = ref(null)
 
 export function createDocument(doctype, obj, close, callback) {
-  if (doctype) {
-    close?.()
-    createDocumentDoctype.value = doctype
+  const target = resolvePopupDoctype(doctype)
+  if (target) {
+    if (typeof close === 'function') close()
+    createDocumentDoctype.value = target
     createDocumentData.value = obj || {}
-    createDocumentCallback.value = callback || null
+    createDocumentCallback.value = typeof callback === 'function' ? callback : null
     showCreateDocumentModal.value = true
   }
 }

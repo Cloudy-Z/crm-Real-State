@@ -253,16 +253,23 @@ def create_lead_from_call_log(call_log: str | dict, lead_details: str | dict | N
 	else:
 		call_log_name = None
 
-	if not call_log_name:
+	if not isinstance(call_log_name, str) or not call_log_name.strip():
 		frappe.throw(_("A valid call log is required."), frappe.ValidationError)
 
-	call_doc = frappe.get_doc("CRM Call Log", call_log_name)
+	# A lost HTTP response or two tabs must not turn one call into two Leads.
+	call_doc = frappe.get_doc("CRM Call Log", call_log_name, for_update=True)
 
 	if not call_doc.has_permission("write"):
 		frappe.throw(_("You are not permitted to update this call log."), frappe.PermissionError)
 
 	if not frappe.has_permission("CRM Lead", "create"):
 		frappe.throw(_("You are not permitted to create leads."), frappe.PermissionError)
+
+	for link in call_doc.get("links") or []:
+		if link.link_doctype == "CRM Lead" and link.link_name:
+			linked = frappe.get_doc("CRM Lead", link.link_name)
+			linked.check_permission("read")
+			return linked.name
 
 	lead_details_data = frappe.parse_json(lead_details or {})
 	if lead_details_data and not isinstance(lead_details_data, dict):
@@ -280,7 +287,9 @@ def create_lead_from_call_log(call_log: str | dict, lead_details: str | dict | N
 		sanitized_details["lead_owner"] = frappe.session.user
 
 	if "mobile_no" in valid_fieldnames and not sanitized_details.get("mobile_no"):
-		sanitized_details["mobile_no"] = call_doc.get("from") or ""
+		# Match parse_call_log: the other party is the destination on outgoing calls.
+		customer_field = "to" if call_doc.get("type") == "Outgoing" else "from"
+		sanitized_details["mobile_no"] = call_doc.get(customer_field) or ""
 
 	if "first_name" in valid_fieldnames and not sanitized_details.get("first_name"):
 		reference_label = sanitized_details.get("mobile_no") or call_doc.name

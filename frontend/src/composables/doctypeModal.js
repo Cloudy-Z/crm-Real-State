@@ -1,4 +1,6 @@
 import { ref } from 'vue'
+import { toast } from 'frappe-ui'
+import { popupErrorMessage } from '@/utils/popupSubmission'
 
 const show = ref(false)
 const doctype = ref('')
@@ -22,8 +24,16 @@ function showModal({
   show.value = true
 }
 
-function triggerCallback(event, ...args) {
-  callbacks.value[event]?.(...args)
+async function triggerCallback(event, ...args) {
+  const callback = callbacks.value?.[event]
+  if (typeof callback !== 'function') return
+  try {
+    await callback(...args)
+  } catch (err) {
+    toast.error(__('Document saved, but a follow-up failed: {0}', [
+      popupErrorMessage(err, __('Could not complete callback')),
+    ]))
+  }
 }
 
 export function useDoctypeModal() {

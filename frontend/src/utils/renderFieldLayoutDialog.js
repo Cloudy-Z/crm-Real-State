@@ -1,5 +1,15 @@
 import { ref } from 'vue'
 
+// Clone plain form values, keeping functions/non-plain values intact. A staged
+// child-row edit must not mutate caller defaults before the dialog is submitted.
+export function dialogSnapshot(value) {
+  if (Array.isArray(value)) return value.map(dialogSnapshot)
+  if (value && Object.prototype.toString.call(value) === '[object Object]') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, dialogSnapshot(entry)]))
+  }
+  return value
+}
+
 /**
  * Reactive array of dialog config objects.
  * Rendered by FieldLayoutDialogContainer in GlobalModals.vue.
